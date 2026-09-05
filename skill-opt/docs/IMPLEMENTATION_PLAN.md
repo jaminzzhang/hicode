@@ -124,3 +124,7 @@ node skill-opt/scripts/summarize-review-candidate.js <run-id>
 1. 下一轮优化优先补充更高区分度的脱敏 train/val 样例。
 2. 候选采纳前必须复跑健康检查和 held-out eval。
 3. 若需要真实 agent harness 回归，应新增独立阶段和 ADR，不混入当前 direct chat train 链路。
+
+## 评估器 v2 兼容说明
+
+当前契约以 `skill-opt/docs/EVALUATOR_SPEC.md` 为准。未完成独立语义复核时 hard_pass=false、score=null；旧关键词分数不能证明效果或驱动候选采纳。direct chat 仅可采集待复核报告，不能拿未复核的全零奖励启动训练优化。行为回放入口与实测边界见 `skill-opt/docs/ASTRA_BEHAVIOR_EVAL.md`。

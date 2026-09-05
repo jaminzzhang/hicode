@@ -107,3 +107,7 @@ OPTIMIZER_DEPLOYMENT=deepseek-chat
 根目录 `pyproject.toml`、`uv.lock` 和 `.python-version` 是 SkillOpt 管理侧 runner、adapter 和数据处理脚本的本地 Python 依赖入口。它们不属于 hicode 运行资产，不安装到目标项目，也不得保存模型凭证或生产连接信息。
 
 P5 首版依赖基线固定为 PyPI `skillopt==0.1.0`。不得直接依赖上游 `main` 分支；若该版本无法满足外部 env 接入，需要另行记录原因并 pin 到明确 Git commit。
+
+## 评估器 v2 兼容说明
+
+当前契约以 `skill-opt/docs/EVALUATOR_SPEC.md` 为准。未完成独立语义复核时 hard_pass=false、score=null；旧关键词分数不能证明效果或驱动候选采纳。direct chat 仅可采集待复核报告，不能拿未复核的全零奖励启动训练优化。行为回放入口与实测边界见 `skill-opt/docs/ASTRA_BEHAVIOR_EVAL.md`。

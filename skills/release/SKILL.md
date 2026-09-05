@@ -27,7 +27,7 @@ description: 用 hicode 汇总发布分支证据并分析项目的发布风险�
 4. `docs/features/<feature-id>/` 下的 feature 上下文和各阶段报告；存在时读取目标项目文件，不读取模板代替事实。
 5. `doc/versions/release-report-<YYYYMMDD-HHmm>.md`，以及分支、Commit、MR/PR、CI、测试、缺陷、SQL、配置、脚本、制品和发布材料。
 
-按目标项目 `AGENTS.md` 或 `CLAUDE.md` 中的 hicode Review 与 Release 报告规则执行；入口缺少 hicode section 时，先提示补 `hicode:init`。Release 报告统一写入 `doc/versions/`，文件名必须为 `release-report-<YYYYMMDD-HHmm>.md`；时间戳使用当前本地时间，若用户指定报告时间，以用户指定时间为准。Release 报告可以引用一个或多个 `docs/features/<feature-id>/` 作为需求证据，但不落盘到 feature 目录。
+按目标项目 `AGENTS.md` 或 `CLAUDE.md` 中的 hicode Review 与 Release 报告规则执行；入口缺少 hicode section 时，先提示补 `hicode:init`。仅用户要求落盘时，Release 报告写入 `doc/versions/`，文件名必须为 `release-report-<YYYYMMDD-HHmm>.md`；时间戳使用当前本地时间，若用户指定报告时间，以用户指定时间为准。Release 报告可以引用一个或多个 `docs/features/<feature-id>/` 作为需求证据，但不落盘到 feature 目录。
 
 不得读取 `.env`、密钥文件、生产配置、生产凭证、未脱敏客户信息、未脱敏生产数据或生产日志原文。
 
@@ -77,7 +77,7 @@ description: 用 hicode 汇总发布分支证据并分析项目的发布风险�
 
 默认在回复中生成 Markdown 发布报告。若用户要求写入文件，基于 `release-report.md` 创建 `doc/versions/release-report-<YYYYMMDD-HHmm>.md`，且只汇总已知证据、风险、验证计划和回滚计划。
 
-报告必须包含：
+简单且范围明确的发布证据查询只输出结论、依据、验证缺口与必要风险。复杂、高风险、需交接或用户要求完整报告时包含：
 
 1. 发布建议结论：`NO_BLOCKING_FINDINGS`、`CONDITIONAL_RECOMMENDATION`、`BLOCKED` 或 `NEEDS_CONFIRMATION`。
 2. 最高风险等级和一句话依据。
@@ -95,10 +95,10 @@ description: 用 hicode 汇总发布分支证据并分析项目的发布风险�
 
 ## 停止条件
 
-命中以下情况时停止推进，输出 `NEEDS_CONFIRMATION` 或 `BLOCKED`：
+缺口仅影响对应结论；继续安全的独立分析与证据整理，明确未覆盖范围。命中以下情况时停止对应动作或结论，输出 `NEEDS_CONFIRMATION` 或 `BLOCKED`：
 
 1. 发布分支、对比基准、分叉点或发布范围无法解析。
-2. 用户要求自动发布、自动回滚、自动合并、自动提交、checkout、reset、rebase、merge、push、删除文件或修改生产发布材料。
+2. 用户要求自动发布、自动回滚、自动合并、自动提交或修改生产发布材料。checkout、reset、rebase、merge、push 或删除文件超出发布分析范围时，不自行执行；已有单独明确授权的非生产 Git 工作交回相应执行流程。
 3. 需要连接生产、读取生产日志、执行生产 SQL、调用生产接口、修改生产配置、发布或回滚。
 4. 输入包含密钥、生产凭证、未脱敏客户信息、未脱敏生产数据或生产日志原文。
 5. SQL、配置、脚本、回滚计划或生产验证点涉及 P0/P1 风险且缺少证据，无法判断发布风险。

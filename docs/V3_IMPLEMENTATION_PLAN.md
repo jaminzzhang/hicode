@@ -315,3 +315,7 @@ V3 后续维护已将上述 P3 中间目录进一步收敛：
 1. 当前 `skills/`、`agents/`、`hooks/` 不引用 `archive/` 作为执行依据。
 2. 当前资产不引用旧 `references/prompts/`、`references/skills/`、`references/gates/`、`references/schemas/`、`references/examples/`、`references/init/` 或 `references/target-project/`。
 3. 高严谨业务系统风险标准、安全红线、人工审批边界和生产禁止事项仍然保留。
+
+## Astra 适配维护
+
+2026-09-05 用户确认按适配建议落地，执行范围见 `docs/ASTRA_ADAPTATION_PLAN.md`。当前维护包含评估器 v2、授权与局部停止、业务不变量、输出/验证分级、可选 Codex TOML 角色导出及隔离行为评测。默认 plugin 安装边界不变；历史术语移至 `docs/history/CONTEXT-pre-astra.md` 按需追溯。此前中间工作包的绝对流程或确认表述与本轮已确认规则冲突时，以当前入口及 Skill 为准。

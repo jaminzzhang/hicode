@@ -247,6 +247,14 @@ def post_eval_candidate(args: argparse.Namespace, out_root: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args, unknown = parse_args(argv or sys.argv[1:])
+    if not args.dry_run:
+        sys.stderr.write(
+            "Training unavailable: evaluator v2 requires independent semantic review for each "
+            "new report; the training adapter has no reviewer integration. Use --dry-run to "
+            "inspect configuration, or collect reports and review them independently. "
+            "Unreviewed zero rewards must not drive optimization.\n"
+        )
+        return 2
     out_root = resolve(args.outputs_root) / args.run_id
     split_root = out_root / "split"
 

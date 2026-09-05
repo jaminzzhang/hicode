@@ -56,7 +56,16 @@ def write_split(split_root):
 
 
 class P5BSkillOptAdapterTest(unittest.TestCase):
-    def test_rollout_scores_with_existing_node_evaluator(self):
+    def test_training_without_semantic_reviewer_stops_before_work_or_model_calls(self):
+        spec = importlib.util.spec_from_file_location("run_review_train", SCRIPTS_DIR / "run-review-train.py")
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        with patch.object(runner, "prepare_split") as split, patch.object(runner, "register_train_adapter") as register:
+            self.assertEqual(runner.main(["--run-id", "synthetic-no-reviewer"]), 2)
+        split.assert_not_called()
+        register.assert_not_called()
+
+    def test_rollout_without_semantic_review_has_no_positive_reward(self):
         from hicode_review_skillopt.adapter import HicodeReviewAdapter
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -87,8 +96,8 @@ class P5BSkillOptAdapterTest(unittest.TestCase):
                 results = adapter.rollout(env, "# review skill", str(out_root / "rollout"))
 
             self.assertEqual(len(results), 1)
-            self.assertEqual(results[0]["hard"], 1)
-            self.assertGreaterEqual(results[0]["soft"], 0.9)
+            self.assertEqual(results[0]["hard"], 0)
+            self.assertEqual(results[0]["soft"], 0.0)
             self.assertTrue((out_root / "rollout" / "predictions" / "review-train-001" / "conversation.json").exists())
             self.assertTrue((out_root / "rollout" / "predictions" / "review-train-001" / "eval_result.json").exists())
 

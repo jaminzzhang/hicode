@@ -140,6 +140,16 @@ pwsh ./install.ps1 -Yes
 
 `scripts/health-check.sh` 用于重复验证当前运行资产边界、安装边界、旧路径依赖、安全红线和 Agent 共性规则收敛情况；它不扫描目标项目，不读取敏感配置或生产数据。
 
+Codex 的八个原生子 Agent 可另行导出；默认安装仍只安装 Skills。使用明确的输出目录和已安装的 Skills 目录，不覆盖已修改文件，不修改用户配置：
+
+```bash
+node scripts/export-codex-agents.js --output-dir /absolute/project/.codex/agents --skills-dir /absolute/project/plugins/hicode/skills --dry-run
+```
+
+核对路径后去掉 `--dry-run` 生成 TOML。七个评审/规划角色声明只读，`coding-assistant` 继承父任务权限；全部继承模型。详情见 [Agent 说明](agents/README.md)。
+
+本仓库维护直接遵循 `AGENTS.md`，不在自身执行面向目标业务项目的 hicode Skill 流程。Astra 的实现边界见 [适配计划](docs/ASTRA_ADAPTATION_PLAN.md)，隔离评测命令和证据限制见 [行为评测说明](skill-opt/docs/ASTRA_BEHAVIOR_EVAL.md)。
+
 ---
 
 ## 5. Moss 安装备忘

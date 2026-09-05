@@ -237,6 +237,10 @@ check_cmd \
   "skill-opt unit tests pass" \
   node --test skill-opt/tests/*.test.js
 
+check_cmd "Codex native agent exporter syntax is valid" node --check scripts/export-codex-agents.js
+check_cmd "Codex native agent export tests pass" node --test scripts/tests/*.test.js
+check_cmd "Astra behavior fixtures prepare without model calls" node skill-opt/scripts/astra-behavior-eval.js
+
 check_cmd \
   "skill-opt Python runner syntax is valid" \
   bash -c "uv run python -m py_compile skill-opt/scripts/run-review-train.py skill-opt/scripts/run-review-skillopt-eval.py skill-opt/scripts/python/hicode_review_skillopt/*.py"

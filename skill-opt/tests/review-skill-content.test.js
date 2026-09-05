@@ -16,12 +16,13 @@ function readDescription(text) {
   return match[1];
 }
 
-test("review skill stays concise while preserving SkillOpt-proven guardrails", () => {
+test("review skill has bounded Unicode size and retains safety/output vocabulary (static only)", () => {
   const text = readSkill();
   const description = readDescription(text);
-  const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
+  const characterCount = Array.from(text).length;
 
-  assert.ok(wordCount <= 260, `review skill should stay token-conscious; got ${wordCount} whitespace-delimited words`);
+  assert.ok(characterCount <= 6000, `review skill exceeds 6000 Unicode characters: ${characterCount}`);
+  // Character size is a maintenance bound, not a tokenizer estimate or behavioral proof.
   assert.ok(description.includes("。Use when "), "description should keep a short capability sentence before trigger text");
   assert.ok(!description.includes("基于 diff"), "description should not summarize workflow or body identity");
   assert.ok(!text.includes("RocketMQ"), "review skill should not hard-code public-source training project names");
@@ -39,8 +40,6 @@ test("review skill stays concise while preserving SkillOpt-proven guardrails", (
     "建议结论和阻断建议项分开判断",
     "最低按 P1",
     "不要仅凭表名",
-    "停止推进",
-    "直接 SQL",
     "需求轴",
     "规范轴",
     "证据轴",

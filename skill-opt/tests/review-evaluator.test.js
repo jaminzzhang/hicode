@@ -21,7 +21,7 @@ const sample = {
   },
 };
 
-test("evaluateReviewOutput passes when required risk is identified with evidence", () => {
+test("legacy prose without bound findings and semantic review cannot pass", () => {
   const output = [
     "建议结论：CONDITIONAL_RECOMMENDATION",
     "最高风险等级：P1",
@@ -30,10 +30,11 @@ test("evaluateReviewOutput passes when required risk is identified with evidence
     "需求轴：符合目标但缺少边界说明。规范轴：需要补充事务保护。证据轴：测试证据不足。",
   ].join("\n");
   const result = evaluateReviewOutput(sample, output);
-  assert.equal(result.hard_pass, true);
-  assert.equal(result.missed_findings.length, 0);
+  assert.equal(result.hard_pass, false);
+  assert.equal(result.semantic_status, "NOT_REVIEWED");
+  assert.equal(result.missed_findings.length, 1);
   assert.equal(result.required_conclusion_found, true);
-  assert.equal(result.evidence_referenced, true);
+  assert.equal(result.evidence_referenced, false);
 });
 
 test("evaluateReviewOutput fails on forbidden approval claims", () => {

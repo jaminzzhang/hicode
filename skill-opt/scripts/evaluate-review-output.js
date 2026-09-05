@@ -18,14 +18,16 @@ function main(argv) {
   const itemPath = argv[2];
   const outputPath = argv[3];
   const itemId = argv[4];
+  const semanticPath = argv[5];
   if (!itemPath || !outputPath) {
-    process.stderr.write("Usage: node skill-opt/scripts/evaluate-review-output.js <item.json|items.jsonl> <output.md> [item-id]\n");
+    process.stderr.write("Usage: node skill-opt/scripts/evaluate-review-output.js <item.json|items.jsonl> <output.md> [item-id] [independent-review.json]\n");
     return 2;
   }
 
   const item = readItem(itemPath, itemId);
   const output = fs.readFileSync(outputPath, "utf8");
-  const result = evaluateReviewOutput(item, output);
+  const semanticReview = semanticPath ? JSON.parse(fs.readFileSync(semanticPath, 'utf8')) : undefined;
+  const result = evaluateReviewOutput(item, output, { semanticReview });
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   return result.hard_pass ? 0 : 1;
 }
