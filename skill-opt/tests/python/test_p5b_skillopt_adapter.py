@@ -56,6 +56,19 @@ def write_split(split_root):
 
 
 class P5BSkillOptAdapterTest(unittest.TestCase):
+    def test_fixed_report_prompt_does_not_expose_hidden_expected_findings(self):
+        from hicode_review_skillopt.prompt import build_messages
+
+        materials = {"requirement": "public requirement", "diff": "+ public_code()"}
+        item = {"prompt": "Review this change", "review_materials": materials,
+                "expected": {"must_find": [{"id": "SECRET_GOLD_SENTINEL"}]}}
+        messages = build_messages("# Minimal Skill", item)
+        different_gold = dict(item, expected={"must_find": [{"id": "OTHER_GOLD_SENTINEL"}]})
+        self.assertEqual(messages, build_messages("# Minimal Skill", different_gold))
+        self.assertNotIn("SECRET_GOLD_SENTINEL", json.dumps(messages))
+        self.assertIn("public_code()", messages[1]["content"])
+        self.assertIn("ID | 等级 | 文件/位置 | 问题 | 触发条件 | 影响 | 证据 | 建议动作", messages[1]["content"])
+
     def test_training_without_semantic_reviewer_stops_before_work_or_model_calls(self):
         spec = importlib.util.spec_from_file_location("run_review_train", SCRIPTS_DIR / "run-review-train.py")
         runner = importlib.util.module_from_spec(spec)

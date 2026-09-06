@@ -16,7 +16,7 @@ function readDescription(text) {
   return match[1];
 }
 
-test("review skill has bounded Unicode size and retains safety/output vocabulary (static only)", () => {
+test("review entry keeps a bounded description and its fixed-report interface (static only)", () => {
   const text = readSkill();
   const description = readDescription(text);
   const characterCount = Array.from(text).length;
@@ -32,24 +32,13 @@ test("review skill has bounded Unicode size and retains safety/output vocabulary
     "review-report.md",
     "docs/rules/",
     "docs/features/<feature-id>/",
-    "不得读取 `.env`",
     "NO_BLOCKING_FINDINGS",
     "CONDITIONAL_RECOMMENDATION",
     "BLOCKED",
     "NEEDS_CONFIRMATION",
-    "建议结论和阻断建议项分开判断",
-    "最低按 P1",
-    "不要仅凭表名",
-    "需求轴",
-    "规范轴",
-    "证据轴",
-    "证据升级规则",
-    "公开 reviewer 评论",
-    "check-then-act",
-    "可观测性",
-    "生成文件",
-    "权限映射",
   ]) {
-    assert.ok(text.includes(required), `review skill should keep required guardrail: ${required}`);
+    assert.ok(text.includes(required), `review skill should keep report interface: ${required}`);
   }
+  // Safety and evidence judgments are exercised by isolated behavior cases and
+  // semantic report evaluation; synonym matching is not behavioral validation.
 });

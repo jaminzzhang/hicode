@@ -14,11 +14,11 @@
 
 ## hicode 使用顺序
 
-1. 先判断目标项目是否已初始化：入口文件是否有本 hicode section，`docs/rules/`、`docs/DOMAIN_KNOWLEDGE.md`、`docs/PROJ_CONTEXT.md` 是否存在。
-2. 未初始化或入口缺失时，优先使用 `hi` 诊断；用户明确要求初始化时使用 `hicode:init`。
-3. 按任务意图选择 hicode Skill；缺少初始化文档只标注缺口，能从已有证据完成的分析或简单本地任务继续执行。只追问会改变结果的实质问题，不猜测业务规则。
-4. 执行 Skill 前读取目标项目事实文档；目标文档缺失时标注证据缺口，不用模板当事实。
-5. 输出只给建议、证据、风险和下一步动作，不给审批、合并、发布或生产操作许可。
+1. 先按用户当前目标判断是否需要 hicode；明确任务直接进入对应能力，不先完成初始化检查清单。
+2. 只有首次用法、初始化状态或路由不清时使用 `hi`；只有用户要求初始化或项目规则建设时使用 `hicode:init`。
+3. 按需读取与本次目标直接相关的规则和事实。缺文档只限制依赖它的判断，模板不能代替项目事实，清楚的局部工作继续。
+4. 用户只要求分析时完成分析；已要求实现时连续完成范围内修改、适用验证与本次变更导致的问题修复，不停在首个草稿或第一个 GREEN。
+5. 交付实际结果、证据与必要风险，不给审批、合并、发布或生产操作许可。
 
 ## hicode Skill 路由
 
@@ -26,18 +26,18 @@
 |---|---|---|
 | 首次使用、状态诊断、不确定用哪个 hicode 能力 | `hi` | 初始化状态、路由建议 |
 | 初始化入口、补齐项目规则、创建项目上下文 | `hicode:init` | 入口 hicode section、`docs/rules/`、项目级上下文 |
-| 需求评审、范围界定、澄清问题、任务拆分 | `hicode:scope` | `docs/features/<feature-id>/` 下的 Scope 产物 |
+| 需求评审、范围界定、澄清问题、任务拆分 | `hicode:scope` | 短方案；复杂或交接任务再记录 `docs/features/<feature-id>/` 产物 |
 | TDD、测试先行、复现 bug、受控实现 | `hicode:tdd` | 简单任务为代码、测试和对话验证结果；完整留痕任务为 `docs/features/<feature-id>/tdd-report.md` |
-| 代码审查、diff/MR/PR/提交前检查、专项风险审查 | `hicode:review` | `doc/versions/review-report-<YYYYMMDD-HHmm>.md` |
-| 分支发布分析、验证计划、回滚计划、发布风险判断 | `hicode:release` | `doc/versions/release-report-<YYYYMMDD-HHmm>.md` |
+| 代码审查、diff/MR/PR/提交前检查、专项风险审查 | `hicode:review` | 对话审查；请求落盘时写 `doc/versions/review-report-<YYYYMMDD-HHmm>.md` |
+| 分支发布分析、验证计划、回滚计划、发布风险判断 | `hicode:release` | 对话分析；请求落盘时写 `doc/versions/release-report-<YYYYMMDD-HHmm>.md` |
 
 ## hicode 读取材料
 
 按任务读取，不默认全量加载：
 
 1. 项目规则：目标项目入口文件和 `docs/rules/` 的实际规则索引（默认 `docs/rules/README.md`）；按适用模块读取架构、代码、业务、测试验证及相关专项规则。已有等价目录通过索引引用，未确认建议不能作为实现依据、测试预期或新门禁。
-2. 长期上下文：`docs/DOMAIN_KNOWLEDGE.md`、`docs/PROJ_CONTEXT.md`、`docs/adr/`。
-3. 单需求上下文：`docs/features/<feature-id>/`；`feature-id` 不明确时先查 `docs/PROJ_CONTEXT.md` 的 Feature 索引。
+2. 需要领域事实、结构或决策依据时，定位 `docs/DOMAIN_KNOWLEDGE.md`、`docs/PROJ_CONTEXT.md` 或相关 ADR 段落，不为局部修正全量读取。
+3. 需要跨阶段需求证据时读取 `docs/features/<feature-id>/`；定位不明确时查 Feature 索引，简单局部任务不要求该目录。
 4. Review/Release 证据：相关 diff、分支、Commit、MR/PR、测试、CI、SQL、配置、脚本、缺陷和既有 `doc/versions/` 报告。
 
 不得读取 `.env`、密钥文件、生产配置、生产凭证、未脱敏客户信息、未脱敏生产数据或生产日志原文。
@@ -59,12 +59,12 @@
 
 ## hicode 单需求文档生命周期
 
-完整留痕任务的单需求目录固定为 `docs/features/<feature-id>/`。此类任务的 `feature-id` 不明确时先查 Feature 索引；仍不明确时问用户，不得编造。简单 TDD 任务不要求 `feature-id`，不进入本生命周期。
+完整留痕任务的单需求目录固定为 `docs/features/<feature-id>/`。此类任务优先沿用唯一明确的 Feature；新需求可按已明确目标选可读目录名并说明，多候选会改变范围时才追问。简单局部任务不要求 `feature-id`，不进入本生命周期。
 
 | 阶段 | 入口 | 可创建或更新 | 缺失材料处理 |
 |---|---|---|---|
 | Scope | `hicode:scope` | `feature_context.md`、`scope-plan.md` | 缺少目标、范围、规则、验收标准、设计树或 P0/P1 风险证据时，不输出 `TDD_INPUT_READY` |
-| TDD | `hicode:tdd` | 简单任务不创建阶段文档；复杂、高风险、需交接审计或用户要求报告时创建 `tdd-report.md`，必要时补充 `feature_context.md` 的过程证据 | 简单任务按 `hicode:tdd` 的流程分级直接执行；完整留痕任务缺少 `scope-plan.md`、任务范围或测试重点时，说明缺口并回到 `hicode:scope` 或只做测试设计 |
+| TDD | `hicode:tdd` | 简单任务不创建阶段文档；复杂、高风险、需交接审计或用户要求报告时创建 `tdd-report.md`，必要时补充 `feature_context.md` 的过程证据 | 简单任务按 `hicode:tdd` 的流程分级直接执行；完整留痕任务的关键业务规则、范围或验证条件不明时，收敛对应缺口；已有等价证据不因缺一份报告而阻塞 |
 
 ## hicode Review 与 Release 报告
 
@@ -74,8 +74,8 @@ Review 和 Release 报告可以覆盖一个或多个 feature、分支、MR/PR、
 
 | 阶段 | 入口 | 可创建或更新 | 缺失材料处理 |
 |---|---|---|---|
-| Review | `hicode:review` | `doc/versions/review-report-<YYYYMMDD-HHmm>.md` | 缺少需求、Scope、TDD、diff 或验证结果时，标注需求轴或证据轴降级 |
-| Release | `hicode:release` | `doc/versions/release-report-<YYYYMMDD-HHmm>.md` | 缺少发布范围、分支基准、需求证据、测试/Review 证据、验证计划或回滚计划时，标注证据缺口 |
+| Review | `hicode:review` | 对话审查；请求落盘时写 `doc/versions/review-report-<YYYYMMDD-HHmm>.md` | 缺少需求、Scope、TDD、diff 或验证结果时，标注需求轴或证据轴降级 |
+| Release | `hicode:release` | 对话分析；请求落盘时写 `doc/versions/release-report-<YYYYMMDD-HHmm>.md` | 缺少发布范围、分支基准、需求证据、测试/Review 证据、验证计划或回滚计划时，标注证据缺口 |
 
 ## hicode 写入与安全边界
 

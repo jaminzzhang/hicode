@@ -198,7 +198,7 @@ check_cmd \
 
 check_cmd \
   "hicode entry section carries feature lifecycle and project report rules" \
-  node -e "const fs=require('fs'); const s=fs.readFileSync('skills/init/hicode-entry-section.md','utf8'); for (const needle of ['## hicode 高严谨业务风险基线','按系统特征和项目证据判断风险','## hicode 单需求文档生命周期','docs/features/<feature-id>/','doc/versions/review-report-<YYYYMMDD-HHmm>.md','doc/versions/release-report-<YYYYMMDD-HHmm>.md','不放入某个 feature 目录','不得编造','不代表最终审批']) { if (!s.includes(needle)) process.exit(1); }"
+  node -e "const fs=require('fs'); const s=fs.readFileSync('skills/init/hicode-entry-section.md','utf8'); for (const needle of ['## hicode 高严谨业务风险基线','按系统特征和项目证据判断风险','## hicode 单需求文档生命周期','docs/features/<feature-id>/','doc/versions/review-report-<YYYYMMDD-HHmm>.md','doc/versions/release-report-<YYYYMMDD-HHmm>.md','不放入某个 feature 目录','不得套用或编造','不代表最终审批']) { if (!s.includes(needle)) process.exit(1); }"
 
 check_cmd \
   "init seed rule exists only under init skill root" \
@@ -290,6 +290,7 @@ check_cmd "install.sh shell syntax is valid" bash -n install.sh
 check_cmd "cross-platform Node installer syntax is valid" node --check scripts/install.js
 check_cmd "skill trigger regression checker syntax is valid" node --check scripts/check-skill-trigger-regression.js
 check_cmd "skill description and trigger regression contract is complete" node scripts/check-skill-trigger-regression.js
+check_cmd "conditional Skill resources are bundled and resolvable" node scripts/check-skill-resources.js
 check_cmd "PowerShell installer delegates to Node core" bash -c "[ -f install.ps1 ] && rg 'scripts/install\\.js' install.ps1 >/dev/null"
 check_cmd "installer node adapters are syntactically valid" node --check scripts/install-opencode.js
 check_cmd "codex installer node adapter is syntactically valid" node --check scripts/install-codex.js
