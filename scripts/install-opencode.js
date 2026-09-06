@@ -49,6 +49,7 @@ function copyDir(src, dest) {
 }
 
 function upsertFrontmatterName(content, name) {
+  content = content.replace(/\r\n/g, "\n");
   const match = content.match(/^---\n([\s\S]*?)\n---\n?/);
   if (!match) return `---\nname: ${name}\n---\n\n${content}`;
 
@@ -58,6 +59,7 @@ function upsertFrontmatterName(content, name) {
 }
 
 function setFrontmatterFields(content, fields, removeKeys = []) {
+  content = content.replace(/\r\n/g, "\n");
   const match = content.match(/^---\n([\s\S]*?)\n---\n?/);
   const keys = new Set([...Object.keys(fields), ...removeKeys]);
   const body = match ? content.slice(match[0].length) : content;

@@ -4,6 +4,12 @@ const os = require("os");
 const path = require("path");
 const readline = require("readline");
 const { spawnSync } = require("child_process");
+const { updateEnabledSkills, checkSkillStatus } = require("./install-moss-utils");
+
+if (Number(process.versions.node.split(".")[0]) < 18) {
+  process.stderr.write("Error: hicode requires Node.js 18 or later.\n");
+  process.exit(1);
+}
 
 const repoRoot = path.resolve(__dirname, "..");
 const pluginName = "hicode";
@@ -47,7 +53,7 @@ function usage() {
 
 Usage:
   install.sh [--uninstall] [--claude-code] [--opencode] [--codex] [--all] [--scope user|local|project] [--opencode-scope user|project] [--codex-scope user|project] [--dry-run] [--yes]
-  pwsh ./install.ps1 [-Uninstall] [-ClaudeCode] [-OpenCode] [-Codex] [-All] [-Scope user|local|project] [-OpenCodeScope user|project] [-CodexScope user|project] [-DryRun] [-Yes]
+  pwsh ./install.ps1 [-Uninstall] [-ClaudeCode] [-OpenCode] [-Codex] [-Moss] [-MossAgentId id] [-Check] [-All] [-Scope user|local|project] [-OpenCodeScope user|project] [-CodexScope user|project] [-DryRun] [-Yes]
   node scripts/install.js [same long options as install.sh]
 
 Options:
@@ -71,11 +77,13 @@ Options:
   -h, --help            Show this help.
 
 Platform support:
+  Node.js 18 or later is required.
   Linux/macOS/WSL/Git Bash/MSYS/Cygwin: use ./install.sh or node scripts/install.js.
   Windows PowerShell: use ./install.ps1 or node scripts/install.js.
 
 When no platform flag is specified and --yes is not used, an interactive menu prompts
 for platform selection. With --yes and no platform flag, Claude Code is installed by default.
+Non-interactive runs use --yes (defaults to Claude Code) or explicit platform flags with --dry-run.
 
 This installer supports Claude Code plugin installation, OpenCode local agents/skills installation,
 Codex plugin installation through a local marketplace, and Moss learned-skills installation.
@@ -273,7 +281,8 @@ function runIdempotentUninstall(selector, command, args, cwd = process.cwd()) {
   log(cwd === process.cwd() ? `+ ${[command, ...args].join(" ")}` : `+ (cd ${quote(cwd)} && ${[command, ...args].join(" ")})`);
   if (state.dryRun) return;
   const result = spawnSync(command, args, { cwd, encoding: "utf8", shell: false });
-  finishIdempotentUninstall(selector, result.status || 0, `${result.stdout || ""}${result.stderr || ""}`);
+  if (result.error || result.signal) die(`Unable to run ${command}: ${result.error?.message || result.signal}`);
+  finishIdempotentUninstall(selector, result.status ?? 1, `${result.stdout || ""}${result.stderr || ""}`);
 }
 
 function installClaudeCode() {
@@ -411,7 +420,8 @@ function installCodex() {
   if (state.dryRun) {
     log(`+ mkdir -p ${quote(path.dirname(targets.marketplacePath))} ${quote(path.dirname(targets.pluginTarget))}`);
     log(`+ copy .codex-plugin/ and skills/ to ${quote(targets.pluginTarget)}`);
-    log(`+ upsert marketplace entry ${quote(pluginName)} with source.path ${quote(`./plugins/${pluginName}`)}`);
+    const relative = path.relative(path.resolve(path.dirname(targets.marketplacePath), "../.."), targets.pluginTarget).split(path.sep).join("/");
+    log(`+ upsert marketplace entry ${quote(pluginName)} with source.path ${quote(`./${relative}`)}`);
     if (state.codexScope === "user") {
       log(`+ codex plugin add ${quote(`${pluginName}@${targets.marketplaceName}`)}`);
     } else {
@@ -506,7 +516,7 @@ function parseArgs(argv) {
     const arg = argv[index];
     const nextValue = () => {
       index += 1;
-      if (index >= argv.length) die(`Missing value for ${arg}`);
+      if (index >= argv.length || !argv[index].trim() || argv[index].startsWith("-")) die(`Missing value for ${arg}`);
       return argv[index];
     };
 
@@ -555,6 +565,7 @@ function parseArgs(argv) {
         break;
       case "--moss-agent-id":
         state.mossAgentId = nextValue();
+        break;
       case "--dry-run":
         state.dryRun = true;
         break;
@@ -573,11 +584,15 @@ function parseArgs(argv) {
 }
 
 function ask(question) {
+  if (!process.stdin.isTTY) die("Non-interactive input: specify platform flags and --yes (or --dry-run).");
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) => rl.question(question, (answer) => {
-    rl.close();
-    resolve(answer);
-  }));
+  return new Promise((resolve, reject) => {
+    rl.once("close", () => reject(new Error("Input closed; no changes made.")));
+    rl.question(question, (answer) => {
+      resolve(answer);
+      rl.close();
+    });
+  });
 }
 
 async function selectPlatforms() {
@@ -632,7 +647,7 @@ async function confirm() {
 function fixSkillName(skillDir, expectedName) {
   const skPath = path.join(skillDir, "SKILL.md");
   if (!fs.existsSync(skPath)) return;
-  let content = fs.readFileSync(skPath, "utf8");
+  let content = fs.readFileSync(skPath, "utf8").replace(/\r\n/g, "\n");
   // 检查是否有 frontmatter
   const match = content.match(/^---\n([\s\S]*?)\n---/);
   if (match) {
@@ -654,36 +669,6 @@ function fixSkillName(skillDir, expectedName) {
     content = `---\nname: ${expectedName}\n---\n${content}`;
   }
   fs.writeFileSync(skPath, content, "utf8");
-}
-
-/** 将 skill 名称追加到 Moss config.yaml 的 skills.enabled 列表 */
-function enableSkillInConfig(configPath, skillName) {
-  if (!fs.existsSync(configPath)) return;
-  let content = fs.readFileSync(configPath, "utf8");
-  // 检查是否已在 enabled 列表中
-  const pattern = new RegExp(`^    - ${escapeRegExp(skillName)}$`, "m");
-  if (pattern.test(content)) return false; // 已存在
-
-  // 找到最后一个 - 开头的 enabled 项，在其后追加
-  const lastDashMatch = content.match(/^(    - .+)$/m);
-  if (lastDashMatch) {
-    const lastIndex = content.lastIndexOf(lastDashMatch[1]);
-    content = content.slice(0, lastIndex + lastDashMatch[1].length) +
-      `\n    - ${skillName}` +
-      content.slice(lastIndex + lastDashMatch[1].length);
-  } else if (/^skills:/m.test(content)) {
-    // 有 skills: 但没有 enabled 列表
-    content = content.replace(/^(skills:)$/m, "$1\n  enabled:\n    - " + skillName);
-  } else {
-    // 没有 skills 段落
-    content += `\nskills:\n  enabled:\n    - ${skillName}\n`;
-  }
-  fs.writeFileSync(configPath, content, "utf8");
-  return true;
-}
-
-function escapeRegExp(string) {
-  return string.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function mossSkillsDir() {
@@ -754,7 +739,11 @@ function installMoss() {
     const targetDir = path.join(learnDir, `hicode-agent-${agent}`);
     fs.rmSync(targetDir, { recursive: true, force: true });
     fs.mkdirSync(targetDir, { recursive: true });
-    fs.copyFileSync(path.join(repoRoot, "agents", `${agent}.md`), path.join(targetDir, "SKILL.md"));
+    let content = fs.readFileSync(path.join(repoRoot, "agents", `${agent}.md`), "utf8");
+    for (const skill of mossSkillNames) {
+      content = content.replaceAll(`../skills/${skill}/SKILL.md`, `../hicode-${skill}/SKILL.md`);
+    }
+    fs.writeFileSync(path.join(targetDir, "SKILL.md"), content);
     log(`  ✅ hicode-agent-${agent}`);
   }
 
@@ -769,15 +758,9 @@ function installMoss() {
   }
 
   log("[4/4] 启用 hicode Skill（写入 config.yaml）...");
-  let addedCount = 0;
-  for (const id of allMossSkillIdentifiers()) {
-    if (enableSkillInConfig(configPath, id)) {
-      log(`  ➕ ${id}`);
-      addedCount++;
-    } else {
-      log(`  ✅ ${id} (已存在)`);
-    }
-  }
+  const content = fs.readFileSync(configPath, "utf8");
+  const updated = updateEnabledSkills(content, allMossSkillIdentifiers());
+  if (updated !== content) fs.writeFileSync(configPath, updated, "utf8");
 
   log("");
   log("==========================================");
@@ -788,11 +771,8 @@ function installMoss() {
   log("");
   log("  方式一（推荐）：关闭 Moss 桌面端再重新打开");
   log("");
-  log("  方式二：杀死 server 进程（GUI 会自动重启）");
-  log(`    kill \$(pgrep -f "server/bootstrap.js" | tail -1)`);
-  log("");
   log("重启后验证：");
-  log("    node scripts/install.js --check");
+  log(`    node scripts/install.js --check --moss-agent-id ${state.mossAgentId}`);
   log("==========================================");
 }
 
@@ -807,7 +787,8 @@ function uninstallMoss() {
   log("  Action: remove hicode-* directories from Moss learned-skills");
 
   if (state.dryRun) {
-    log(`+ rm -rf ${learnDir}/hicode-*`);
+    for (const id of allMossSkillIdentifiers()) log(`+ remove ${quote(path.join(learnDir, id))}`);
+    log(`+ remove owned entries from ${quote(configPath)} skills.enabled`);
     return;
   }
 
@@ -820,23 +801,10 @@ function uninstallMoss() {
     }
   }
 
-  // 从 config.yaml 移除
   if (fs.existsSync(configPath)) {
-    let content = fs.readFileSync(configPath, "utf8");
-    let changed = false;
-    for (const id of allMossSkillIdentifiers()) {
-      const pattern = new RegExp(`^    - ${escapeRegExp(id)}$`, "gm");
-      if (pattern.test(content)) {
-        content = content.replace(pattern, "");
-        changed = true;
-        log(`  🗑️  从 config.yaml 移除 ${id}`);
-      }
-    }
-    if (changed) {
-      // 清理空行冗余
-      content = content.replace(/\n{3,}/g, "\n\n");
-      fs.writeFileSync(configPath, content, "utf8");
-    }
+    const content = fs.readFileSync(configPath, "utf8");
+    const updated = updateEnabledSkills(content, allMossSkillIdentifiers(), true);
+    if (updated !== content) fs.writeFileSync(configPath, updated, "utf8");
   }
 
   log("");
@@ -857,8 +825,44 @@ function runPlatform(enabled, installFn, uninstallFn) {
   else installFn();
 }
 
+function preflight() {
+  // 在任一平台开始写入前，检查所有已选平台的参数、资产及本地前置条件。
+  if (!state.uninstall) {
+    validatePluginAssets();
+    validateInstallBoundary();
+  }
+  if (state.installOpenCode && state.openCodeScope === "project") requireDir(state.openCodeProjectDir, "OpenCode project directory must exist");
+  if (state.installCodex && state.codexScope === "project") requireDir(state.codexProjectDir, "Codex project directory must exist");
+  if (state.installCodex) {
+    const target = codexTargets();
+    runNodeAdapter([
+      path.join(repoRoot, "scripts", "install-codex.js"),
+      state.uninstall ? "check-uninstall" : "check", repoRoot, target.pluginTarget,
+      target.marketplacePath, target.marketplaceDefaultName, target.marketplaceDisplayName, pluginName,
+    ]);
+  }
+  if (state.dryRun) return;
+  if (state.installClaude) requireCommand("claude");
+  if (state.installCodex && process.env[state.uninstall ? "HICODE_CODEX_SKIP_REMOVE" : "HICODE_CODEX_SKIP_ADD"] !== "1") requireCommand("codex");
+  if (state.installMoss) {
+    const config = mossConfigPath();
+    if (!state.uninstall) requireFile(config, "Initialize the Moss agent first; missing config.yaml");
+    if (fs.existsSync(config)) updateEnabledSkills(fs.readFileSync(config, "utf8"), allMossSkillIdentifiers(), state.uninstall);
+  }
+}
+
 async function main() {
   parseArgs(process.argv.slice(2));
+  validateScope();
+  validateOpenCodeScope();
+  validateCodexScope();
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(state.mossAgentId)) die("Invalid --moss-agent-id: use letters, digits, underscores or hyphens.");
+  for (const key of ["openCodeConfigDir", "openCodeProjectDir", "codexProjectDir", "codexUserMarketplacePath", "codexUserPluginRoot"]) {
+    state[key] = path.resolve(state[key]);
+  }
+  if (state.check && (state.uninstall || state.dryRun || state.installClaude || state.installOpenCode || state.installCodex)) {
+    die("--check is a Moss-only read operation; do not combine it with --uninstall, --dry-run or other platforms.");
+  }
 
   // --check 模式：验证 Moss 安装
   if (state.check) {
@@ -867,42 +871,48 @@ async function main() {
 
     const info = JSON.parse(fs.readFileSync(serverInfo, "utf8"));
     const { token, port } = info;
+    if (!Number.isInteger(port) || port < 1 || port > 65535 || typeof token !== "string" || !token) die("Invalid Moss server connection metadata");
 
     log(`检查 Moss Server (端口 ${port})...`);
 
     const http = require("http");
-    const url = `http://localhost:${port}/api/skills?agentId=${state.mossAgentId}`;
+    const url = `http://localhost:${port}/api/skills?agentId=${encodeURIComponent(state.mossAgentId)}`;
 
-    http.get(url, { headers: { Authorization: `Bearer ${token}` } }, (res) => {
+    const request = http.get(url, { headers: { Authorization: `Bearer ${token}` } }, (res) => {
+      if (res.statusCode !== 200) { res.resume(); die(`Moss API returned HTTP ${res.statusCode}`); }
       let body = "";
-      res.on("data", (chunk) => { body += chunk; });
+      res.on("data", (chunk) => {
+        body += chunk;
+        if (body.length > 1024 * 1024) request.destroy(new Error("Moss API response too large"));
+      });
+      res.on("error", () => die("Moss API response interrupted"));
       res.on("end", () => {
         try {
           const data = JSON.parse(body);
-          const hicode = data.skills.filter((s) => s.name.startsWith("hicode"));
-          const enabled = hicode.filter((s) => s.enabled);
+          const hicode = checkSkillStatus(data, allMossSkillIdentifiers());
           const disabled = hicode.filter((s) => !s.enabled);
 
           log("");
           log("hicode 技能状态：");
           for (const s of hicode) {
-            log(`  ${s.enabled ? "✅" : "❌"} ${s.name}  (source=${s.source || "-"})`);
+            log(`  ${s.enabled ? "✅" : "❌"} ${s.name}`);
           }
           log("");
           if (disabled.length > 0) {
-            log(`  ⚠️  有 ${disabled.length} 个技能未启用`);
+            log(`  有 ${disabled.length} 个技能缺失、重复或未启用`);
             process.exit(1);
           } else {
             log(`  ✅ 全部 ${hicode.length} 个 hicode 技能已启用！`);
             process.exit(0);
           }
         } catch (err) {
-          die(`解析 Moss API 响应失败: ${err.message}`);
+          die("解析 Moss API 响应失败：需要包含 skills 数组的有效 JSON。");
         }
       });
     }).on("error", (err) => {
       die(`Moss API 无响应: ${err.message}，是否重启了 server？`);
     });
+    request.setTimeout(10000, () => request.destroy(new Error("Moss API timeout")));
     return; // 让事件循环处理回调
   }
 
@@ -910,6 +920,8 @@ async function main() {
     if (state.yes) state.installClaude = true;
     else await selectPlatforms();
   }
+
+  preflight();
 
   log("hicode Coding Agent installer");
   log(`Mode: ${state.uninstall ? "uninstall" : "install"}`);
@@ -929,7 +941,7 @@ async function main() {
   log(`Moss: ${state.installMoss ? 1 : 0}`);
   log(`Moss agent ID: ${state.mossAgentId}`);
   log("");
-  log("This installer exposes only Claude Code/Codex plugin runtime assets or transformed OpenCode runtime assets.");
+  log("This installer exposes only Claude Code/Codex plugin runtime assets or transformed OpenCode/Moss runtime assets.");
   log("This installer will not install repository docs/archive as runtime assets.");
   log("This installer will not scan code, generate CLAUDE.md, generate AGENTS.md, or create .hicode/.");
 

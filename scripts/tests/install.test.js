@@ -1,0 +1,188 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const { spawnSync } = require('node:child_process');
+const { updateEnabledSkills, checkSkillStatus } = require('../install-moss-utils');
+const root = path.resolve(__dirname, '../..');
+const skills = ['hi', 'init', 'scope', 'tdd', 'review', 'release'];
+const agents = ['requirement-reviewer', 'coding-planner', 'tdd-guide', 'coding-assistant', 'code-reviewer', 'security-reviewer', 'java-reviewer', 'release-reviewer'];
+const ids = [...skills.map(s => `hicode-${s}`), ...agents.map(a => `hicode-agent-${a}`)];
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'hicode-install-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, HOME: dir, USERPROFILE: dir, OPENCODE_CONFIG_DIR: path.join(dir, 'opencode'), CODEX_PLUGIN_ROOT: path.join(dir, 'plugins'), CODEX_MARKETPLACE_PATH: path.join(dir, '.agents/plugins/marketplace.json'), HICODE_CODEX_SKIP_ADD: '1', HICODE_CODEX_SKIP_REMOVE: '1' };
+  const run = (args, options = {}) => spawnSync(process.execPath, [path.join(root, 'scripts/install.js'), ...args], { cwd: dir, env, encoding: 'utf8', timeout: 15000, ...options });
+  return { dir, env, run };
+}
+function ok(result) { assert.equal(result.status, 0, result.stderr || result.stdout); }
+function write(file, text) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); }
+
+test('invalid arguments and non-interactive prompts fail without writes', t => {
+  const f = fixture(t);
+  for (const args of [[], ['--opencode'], ['--opencode-config-dir', '--yes'], ['--codex-scope', 'wrong', '--yes'], ['--moss-agent-id', '../escape', '--yes'], ['--check', '--dry-run'], ['--check', '--codex'], ['--uninstall', '--check']]) {
+    assert.notEqual(f.run(args).status, 0, args.join(' '));
+    assert.deepEqual(fs.readdirSync(f.dir), []);
+  }
+});
+test('all-platform preview is read-only without CLIs or Moss config', t => {
+  const f = fixture(t);
+  for (const args of [['--all', '--dry-run'], ['--all', '--uninstall', '--dry-run']]) ok(f.run(args));
+  assert.deepEqual(fs.readdirSync(f.dir), []);
+});
+test('relative OpenCode paths resolve from caller and repeated uninstall preserves unrelated files', t => {
+  const f = fixture(t);
+  const args = ['--opencode', '--opencode-config-dir', '中文 config', '--yes'];
+  const dest = path.join(f.dir, '中文 config');
+  write(path.join(dest, 'agents/custom.md'), 'keep');
+  ok(f.run(args)); ok(f.run(args));
+  for (const skill of skills) assert.match(fs.readFileSync(path.join(dest, `skills/hicode-${skill}/SKILL.md`), 'utf8'), new RegExp(`^name: hicode-${skill}$`, 'm'));
+  const reviewer = fs.readFileSync(path.join(dest, 'agents/hicode-code-reviewer.md'), 'utf8');
+  assert.ok(reviewer.includes(path.join(dest, 'skills/hicode-review/SKILL.md')));
+  assert.ok(!fs.existsSync(path.join(dest, 'docs')));
+  ok(f.run([...args, '--uninstall'])); ok(f.run([...args, '--uninstall']));
+  assert.deepEqual(fs.readdirSync(path.join(dest, 'agents')), ['custom.md']);
+  assert.deepEqual(fs.readdirSync(path.join(dest, 'skills')), []);
+});
+test('Codex custom bundle path, update, and uninstall preserve other marketplace entries', t => {
+  const f = fixture(t);
+  f.env.CODEX_PLUGIN_ROOT = path.join(f.dir, '中文 bundles');
+  const market = f.env.CODEX_MARKETPLACE_PATH;
+  const other = { name: 'other', source: { source: 'local', path: './other' } };
+  write(market, JSON.stringify({ name: 'custom', plugins: [other], custom: 'keep' }));
+  const args = ['--codex', '--yes'];
+  ok(f.run(args)); ok(f.run(args));
+  const data = JSON.parse(fs.readFileSync(market));
+  assert.equal(data.plugins.length, 2);
+  assert.equal(data.plugins[1].source.path, './中文 bundles/hicode');
+  const bundle = path.join(f.env.CODEX_PLUGIN_ROOT, 'hicode');
+  assert.deepEqual(fs.readdirSync(bundle).sort(), ['.codex-plugin', 'skills']);
+  ok(f.run([...args, '--uninstall'])); ok(f.run([...args, '--uninstall']));
+  assert.ok(!fs.existsSync(bundle));
+  assert.deepEqual(JSON.parse(fs.readFileSync(market)).plugins, [other]);
+  assert.equal(JSON.parse(fs.readFileSync(market)).custom, 'keep');
+});
+test('Codex malformed marketplace cannot destroy an existing bundle or start OpenCode installation', t => {
+  const f = fixture(t);
+  ok(f.run(['--codex', '--yes']));
+  const marker = path.join(f.env.CODEX_PLUGIN_ROOT, 'hicode/keep.txt');
+  write(marker, 'keep');
+  write(f.env.CODEX_MARKETPLACE_PATH, '{broken');
+  for (const extra of [[], ['--uninstall']]) {
+    assert.notEqual(f.run(['--opencode', '--codex', '--yes', ...extra]).status, 0);
+    assert.equal(fs.readFileSync(marker, 'utf8'), 'keep');
+    assert.equal(fs.readFileSync(f.env.CODEX_MARKETPLACE_PATH, 'utf8'), '{broken');
+    assert.ok(!fs.existsSync(f.env.OPENCODE_CONFIG_DIR));
+  }
+});
+test('missing CLI and missing project fail before any platform writes', t => {
+  const f = fixture(t);
+  f.env.PATH = f.dir;
+  f.env.HICODE_CODEX_SKIP_ADD = '0';
+  assert.notEqual(f.run(['--opencode', '--codex', '--yes']).status, 0);
+  assert.notEqual(f.run(['--opencode', '--codex-scope', 'project', '--codex-project-dir', 'missing', '--codex', '--yes']).status, 0);
+  assert.deepEqual(fs.readdirSync(f.dir), []);
+});
+test('Codex adapter refuses checkout replacement, unowned directories and out-of-root bundles', t => {
+  const f = fixture(t);
+  const adapter = path.join(root, 'scripts/install-codex.js');
+  const run = target => spawnSync(process.execPath, [adapter, 'check', root, target, f.env.CODEX_MARKETPLACE_PATH, 'personal', 'Personal', 'hicode'], { encoding: 'utf8' });
+  assert.notEqual(run(root).status, 0);
+  const dest = path.join(f.dir, 'plugins/hicode');
+  write(path.join(dest, 'custom'), 'keep');
+  assert.notEqual(run(dest).status, 0);
+  assert.equal(fs.readFileSync(path.join(dest, 'custom'), 'utf8'), 'keep');
+  assert.notEqual(run(path.join(f.dir, '../outside/hicode')).status, 0);
+});
+test('Codex restores the previous bundle when marketplace publication fails', t => {
+  const f = fixture(t);
+  ok(f.run(['--codex', '--yes']));
+  const marker = path.join(f.env.CODEX_PLUGIN_ROOT, 'hicode/keep.txt');
+  write(marker, 'previous installation');
+  const previous = fs.readFileSync(f.env.CODEX_MARKETPLACE_PATH, 'utf8');
+  const preload = path.join(f.dir, 'fail-market-write.cjs');
+  write(preload, `const fs = require('fs'); const rename = fs.renameSync; fs.renameSync = function(from, to) { if (to === process.env.CODEX_MARKETPLACE_PATH) throw new Error('simulated write failure'); return rename(from, to); };`);
+  const result = spawnSync(process.execPath, ['--require', preload, path.join(root, 'scripts/install-codex.js'), 'install', root, path.join(f.env.CODEX_PLUGIN_ROOT, 'hicode'), f.env.CODEX_MARKETPLACE_PATH, 'personal', 'Personal', 'hicode'], { env: f.env, encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'previous installation');
+  assert.equal(fs.readFileSync(f.env.CODEX_MARKETPLACE_PATH, 'utf8'), previous);
+  assert.deepEqual(fs.readdirSync(f.env.CODEX_PLUGIN_ROOT), ['hicode']);
+});
+test('CLI uninstall accepts absence but propagates command failures and signals', { skip: process.platform === 'win32' }, t => {
+  const f = fixture(t);
+  const cli = path.join(f.dir, 'codex');
+  f.env.PATH = `${f.dir}${path.delimiter}${process.env.PATH}`;
+  f.env.HICODE_CODEX_SKIP_REMOVE = '0';
+  const args = ['--codex', '--uninstall', '--yes'];
+  write(cli, '#!/bin/sh\necho "Plugin hicode@personal not found" >&2\nexit 1\n');
+  fs.chmodSync(cli, 0o755);
+  ok(f.run(args));
+  write(cli, '#!/bin/sh\necho "permission denied" >&2\nexit 2\n');
+  assert.equal(f.run(args).status, 2);
+  write(cli, '#!/bin/sh\nkill -TERM $$\n');
+  assert.notEqual(f.run(args).status, 0);
+});
+test('CRLF sources produce a single valid OpenCode frontmatter', t => {
+  const f = fixture(t);
+  const source = path.join(f.dir, 'source');
+  fs.cpSync(path.join(root, 'skills'), path.join(source, 'skills'), { recursive: true });
+  fs.cpSync(path.join(root, 'agents'), path.join(source, 'agents'), { recursive: true });
+  for (const file of ['skills/hi/SKILL.md', 'agents/code-reviewer.md']) {
+    const dest = path.join(source, file);
+    fs.writeFileSync(dest, fs.readFileSync(dest, 'utf8').replace(/\r?\n/g, '\r\n'));
+  }
+  const out = path.join(f.dir, 'out');
+  ok(spawnSync(process.execPath, [path.join(root, 'scripts/install-opencode.js'), 'install', source, path.join(out, 'skills'), path.join(out, 'agents')], { encoding: 'utf8' }));
+  const skill = fs.readFileSync(path.join(out, 'skills/hicode-hi/SKILL.md'), 'utf8');
+  assert.match(skill, /^---\nname: hicode-hi\n/);
+  assert.equal((skill.match(/^name:/gm) || []).length, 1);
+  const agent = fs.readFileSync(path.join(out, 'agents/hicode-code-reviewer.md'), 'utf8');
+  assert.doesNotMatch(agent, /^name:/m);
+  assert.match(agent, /^mode: subagent$/m);
+});
+test('Moss custom agent installs for real, fixes links, and preserves unrelated config on uninstall', t => {
+  const f = fixture(t);
+  const config = path.join(f.dir, '.moss/agents/fixture/config.yaml');
+  const other = 'tools:\n  enabled:\n    - hicode-hi\n';
+  write(config, other + 'skills:\n  enabled: []\n  custom: keep\n');
+  const args = ['--moss', '--moss-agent-id', 'fixture', '--yes'];
+  ok(f.run(args));
+  const installed = fs.readFileSync(config, 'utf8');
+  ok(f.run(args));
+  assert.equal(fs.readFileSync(config, 'utf8'), installed);
+  const learned = path.join(path.dirname(config), 'learned-skills');
+  assert.equal(fs.readdirSync(learned).length, 14);
+  for (const id of ids) assert.ok(fs.readFileSync(path.join(learned, id, 'SKILL.md'), 'utf8').includes(`name: ${id}\n`));
+  assert.ok(fs.readFileSync(path.join(learned, 'hicode-agent-code-reviewer/SKILL.md'), 'utf8').includes('../hicode-review/SKILL.md'));
+  write(path.join(learned, 'custom/SKILL.md'), 'keep');
+  ok(f.run([...args, '--uninstall'])); ok(f.run([...args, '--uninstall']));
+  assert.deepEqual(fs.readdirSync(learned), ['custom']);
+  assert.ok(fs.readFileSync(config, 'utf8').startsWith(other));
+  assert.ok(fs.readFileSync(config, 'utf8').includes('  enabled: []\n  custom: keep'));
+});
+test('unsupported Moss YAML fails before installing any selected platform', t => {
+  const f = fixture(t);
+  write(path.join(f.dir, '.moss/agents/fixture/config.yaml'), 'skills: {enabled: []}\n');
+  assert.notEqual(f.run(['--opencode', '--moss', '--moss-agent-id', 'fixture', '--yes']).status, 0);
+  assert.ok(!fs.existsSync(f.env.OPENCODE_CONFIG_DIR));
+  assert.ok(!fs.existsSync(path.join(f.dir, '.moss/agents/fixture/learned-skills')));
+});
+test('Moss YAML edits are bounded, idempotent, preserve CRLF and reject ambiguous structures', () => {
+  for (const text of ['other: keep\n', 'skills:\n  enabled: []\n', 'skills:\n  enabled:\n    - "custom" # keep\n  disabled:\n    - hicode-hi\n', 'skills:\r\n  custom: keep\r\n']) {
+    const next = updateEnabledSkills(text, ids);
+    assert.equal(updateEnabledSkills(next, ids), next);
+    assert.ok(!updateEnabledSkills(next, ids, true).includes('    - hicode-release'));
+    if (text.includes('\r\n')) assert.ok(!next.replaceAll('\r\n', '').includes('\n'));
+  }
+  for (const text of ['skills:\n  enabled: [custom]\n', 'skills:\n  enabled: []\n  enabled: []\n', 'skills:\nskills:\n', 'skills:\n  enabled:\n    - name: custom\n']) assert.throws(() => updateEnabledSkills(text, ids), /Unsupported/);
+});
+test('Moss status requires exactly one enabled result for each expected skill', () => {
+  assert.ok(checkSkillStatus({ skills: [] }, ids).every(s => !s.enabled));
+  const skills = ids.map(name => ({ name, enabled: true }));
+  assert.ok(checkSkillStatus({ skills }, ids).every(s => s.enabled));
+  assert.equal(checkSkillStatus({ skills: [...skills, skills[0]] }, ids)[0].enabled, false);
+  skills[0].enabled = 'true';
+  assert.equal(checkSkillStatus({ skills }, ids)[0].enabled, false);
+  assert.throws(() => checkSkillStatus({}, ids), /skills array/);
+});

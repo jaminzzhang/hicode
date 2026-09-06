@@ -51,7 +51,16 @@ Claude Code 通过 plugin marketplace 安装；OpenCode 通过 `install.sh --ope
 2. Windows PowerShell 使用 `pwsh ./install.ps1`。
 3. 两个入口都委托 `node scripts/install.js` 执行相同安装逻辑；也可以直接运行 `node scripts/install.js`。
 
-前置条件：本机需可执行 `node`；按安装目标分别需要已安装 `claude`、`codex` 或 OpenCode 对应运行环境。`--dry-run` 不调用目标平台 CLI。
+前置条件：本机需可执行 Node.js 18 或更高版本。Claude Code 和 Codex 安装分别需要 PATH 中存在 `claude`、`codex`；OpenCode 安装只写入本地运行资产；Moss 安装需要先初始化对应 Agent。`--dry-run` 不调用目标平台 CLI，也不要求 Moss 已初始化。
+
+推荐先预演，再使用同一组平台和目录参数安装：
+
+```bash
+./install.sh --codex --dry-run
+./install.sh --codex --yes
+```
+
+不带参数时，交互终端会显示平台选择菜单。`--yes` 不带平台参数时默认选择 Claude Code。CI、管道和其他非交互环境应显式指定平台，并使用 `--yes` 或 `--dry-run`；安装器不会等待无法回答的确认提示。
 
 ### 支持的安装目标
 
@@ -63,7 +72,7 @@ Claude Code 通过 plugin marketplace 安装；OpenCode 通过 `install.sh --ope
 | Moss | `--moss` | 安装到 Moss learned-skills + 启用 config.yaml |
 | 全平台 | `--all` | 以上四个目标同时安装 |
 
-`install.sh` / `install.ps1` 默认执行用户级安装：
+`install.sh` / `install.ps1` 各平台默认使用用户级范围；选择 Claude Code 后执行：
 
 1. 注册本地 hicode marketplace。
 2. 安装 `hicode` Claude Code plugin。
@@ -86,7 +95,7 @@ Moss 安装使用显式参数：
 
 1. `./install.sh --moss --yes`：将 6 个 Skill + 8 个 Agent 安装到 `~/.moss/agents/zhangdalong/learned-skills/`，并追加到 `config.yaml` 的 `skills.enabled` 列表。
 2. `./install.sh --moss --moss-agent-id <id> --yes`：指定 Agent ID（默认 zhangdalong）。
-3. `./install.sh --check`：验证 Moss 端 hicode 技能是否已安装并启用。
+3. 关闭并重新打开 Moss 桌面端后，运行 `./install.sh --check --moss-agent-id <id>`：只有预期的 14 项各出现一次且全部启用才通过。`--check` 仅用于 Moss，不可与卸载、预演或其他平台参数组合。
 
 卸载使用 `--uninstall` 搭配同一组平台和 scope 参数：
 
@@ -98,7 +107,7 @@ Moss 安装使用显式参数：
 
 Claude Code 或 Codex CLI 返回 plugin 已不存在时，卸载视为幂等成功并继续清理其他 hicode-owned 资产；其他命令错误仍会失败。
 
-安装器不修改业务仓库，不读取生产配置，不处理生产数据或客户敏感信息。
+安装器只写入所选平台的安装目录和配置。项目级安装会写入指定项目的 `.opencode/` 或 Codex marketplace 与 plugin bundle，不生成业务代码或项目初始化文档，不操作生产环境。
 
 目标项目初始化应在业务仓库中显式调用 `hicode:init`。默认只创建或补充 `CLAUDE.md` / `AGENTS.md`、项目上下文和 RULES 文档；不复制 plugin 内置能力到目标项目运行目录。
 
@@ -108,7 +117,7 @@ Claude Code 或 Codex CLI 返回 plugin 已不存在时，卸载视为幂等成�
 
 ```bash
 # 安装到各平台
-./install.sh --dry-run
+./install.sh --claude-code --dry-run
 ./install.sh --opencode --dry-run
 ./install.sh --codex --dry-run
 ./install.sh --moss --dry-run
@@ -127,16 +136,18 @@ node scripts/install.js --check        # 验证
 Windows PowerShell：
 
 ```powershell
-pwsh ./install.ps1 -DryRun
+pwsh ./install.ps1 -ClaudeCode -DryRun
 pwsh ./install.ps1 -OpenCode -DryRun
 pwsh ./install.ps1 -Codex -DryRun
-pwsh ./install.ps1 -Moss -DryRun
+pwsh ./install.ps1 -Moss -MossAgentId fixture -DryRun
+# 实际安装后重启 Moss，再验证同一个 Agent
+# pwsh ./install.ps1 -Check -MossAgentId fixture
 pwsh ./install.ps1 -All -DryRun
 pwsh ./install.ps1 -Uninstall -All -DryRun
 pwsh ./install.ps1 -Yes
 ```
 
-不传平台参数时默认安装 Claude Code plugin。
+交互终端不传平台参数时显示选择菜单；`--yes` 不传平台参数时默认选择 Claude Code。
 
 `scripts/health-check.sh` 用于重复验证当前运行资产边界、安装边界、旧路径依赖、安全红线和 Agent 共性规则收敛情况；它不扫描目标项目，不读取敏感配置或生产数据。
 
@@ -152,68 +163,53 @@ node scripts/export-codex-agents.js --output-dir /absolute/project/.codex/agents
 
 ---
 
-## 5. Moss 安装备忘
+## 5. 更新、卸载与故障处理
 
-### 前置知识
+### 更新与安装后验证
 
-| 概念 | 说明 |
+更新本地 hicode 源文件后，重新执行原安装命令。OpenCode、Codex 和 Moss 会更新对应的 hicode 运行资产；这些安装目录中的手工修改可能被覆盖。Claude Code 的注册与安装由平台 CLI 执行，其缓存与刷新行为由宿主决定。
+
+1. 使用 `--dry-run` 核对平台、scope 和目标路径。所有相对目录参数均相对于调用命令时的当前目录解析。
+2. 使用相同参数和 `--yes` 执行安装。项目级目录必须已存在。
+3. 在宿主中重新加载或重启后检查入口。Moss 额外运行 `--check --moss-agent-id <id>`。
+4. 卸载时保留原平台、scope 和目录参数，并追加 `--uninstall`。安装器按固定名称清理 hicode 资产，保留其他插件和文件。
+
+### Codex 自定义目录
+
+用户级安装可通过 `CODEX_MARKETPLACE_PATH` 和 `CODEX_PLUGIN_ROOT` 指定目录。marketplace 必须位于 `<root>/.agents/plugins/marketplace.json`，plugin bundle 必须在同一个 `<root>` 内；安装器根据实际 bundle 位置生成 `source.path`。默认路径仍为 `~/.agents/plugins/marketplace.json` 和 `~/plugins/hicode`。
+
+这一相对路径规则遵循 [Codex marketplace 文档](https://developers.openai.com/plugins/build/plugins#marketplace-metadata)。不识别为 hicode 的已有 bundle、符号链接 bundle 或源仓库本身不会被替换。
+
+### Moss 配置格式
+
+安装到 `~/.moss/agents/<id>/learned-skills/`，并编辑同一 Agent 的 `config.yaml`。Agent ID 以字母或数字开头，其余字符限字母、数字、下划线和连字符。
+
+安装器仅编辑 `skills.enabled`，保留其他配置和换行格式。支持缺省段落、`enabled: []` 或以下缩进字符串列表：
+
+```yaml
+skills:
+  enabled:
+    - existing-skill
+```
+
+非空行内列表、重复键、别名或其他无法安全识别的写法会在写入前失败。先将 `skills.enabled` 整理为上述格式，再重新运行。安装时会修正 14 个入口的 `name`，并将 Agent 的 Skill 引用改为安装后的相对路径。关闭并重新打开 Moss 桌面端后执行检查。
+
+### 失败处理
+
+| 现象 | 处理 |
 |---|---|
-| **SKILL.md** | 每个技能是一个目录，内含 `SKILL.md` 文件 |
-| **目录名 = name 字段** | 目录名必须和 SKILL.md 的 `name` frontmatter 一致 |
-| **安装位置** | `~/.moss/agents/<agent-id>/learned-skills/<skill-name>/SKILL.md` |
-| **启用开关** | `~/.moss/agents/<agent-id>/config.yaml` 的 `skills.enabled` 列表 |
-| **生效条件** | 修改 config.yaml 后必须重启 Moss server |
+| 缺少 Node.js 或平台 CLI | 安装依赖并确保 PATH 可解析，再运行同一命令 |
+| 非交互输入错误 | 指定平台及 `--yes`；只查看计划时使用 `--dry-run` |
+| marketplace JSON 损坏或目标目录冲突 | 先修复对应文件或调整目标目录，再预演；安装器不会因此删除原 bundle |
+| Moss 未初始化或 YAML 格式不支持 | 初始化所选 Agent，或按上述格式整理 `skills.enabled` |
+| Moss 检查失败 | 确认 Agent ID、重启状态及预期 14 项；空结果、缺项、重复项、未启用、HTTP 错误和无响应均不会判为成功 |
+| 平台 CLI 执行失败 | 查看失败命令，修复平台问题后对该平台重试；已完成的平台和本地 bundle 可能已更新 |
 
-### 安装命令
+多平台执行前统一检查已选平台的本地前置条件，但不提供跨平台事务回滚。Codex bundle 先复制到临时目录，再替换旧版本；marketplace 写入失败时尝试恢复旧 bundle。若恢复也失败，错误信息会给出保留的备份路径。平台 CLI 调用失败不撤销已经完成的本地更新。
 
-```bash
-cd /path/to/hicode
-node scripts/install.js --moss          # 安装
-# 重启 Moss server（关闭桌面端重开，或 kill server 进程）
-# kill $(pgrep -f "server/bootstrap.js" | tail -1)
-node scripts/install.js --check          # 验证
-```
+安装器隔离回归：`node --test scripts/tests/install.test.js`。全部脚本单元测试：`node --test scripts/tests/*.test.js`。测试使用临时 HOME 和虚构配置，不安装到真实账户。`HICODE_CODEX_SKIP_ADD` / `HICODE_CODEX_SKIP_REMOVE` 是隔离测试开关，跳过 CLI 的结果不能证明宿主已加载插件。
 
-`--moss` 做了三件事：
-
-1. 复制文件到 learned-skills 目录
-2. 修正 SKILL.md 的 `name` 字段（目录名 = name）
-3. 追加到 config.yaml 的 skills.enabled 列表
-
-> ⚠️ 安装后必须重启 Moss server，否则 config.yaml 的改动用不上。
-
-### 手动安装步骤（备用）
-
-```bash
-# 1. 安装 Skill 文件
-for skill in hi init scope tdd review release; do
-  mkdir -p ~/.moss/agents/zhangdalong/learned-skills/hicode-$skill
-  cp -R hicode/skills/$skill/. ~/.moss/agents/zhangdalong/learned-skills/hicode-$skill/
-done
-
-for agent in requirement-reviewer coding-planner tdd-guide coding-assistant \
-             code-reviewer security-reviewer java-reviewer release-reviewer; do
-  mkdir -p ~/.moss/agents/zhangdalong/learned-skills/hicode-agent-$agent
-  cp hicode/agents/$agent.md ~/.moss/agents/zhangdalong/learned-skills/hicode-agent-$agent/SKILL.md
-done
-
-# 2. 修正 name 字段（目录名必须 = name）
-for s in hi init scope tdd review release; do
-  sk="$HOME/.moss/agents/zhangdalong/learned-skills/hicode-$s/SKILL.md"
-  sed -i '' "s/^name:.*/name: hicode-$s/" "$sk"
-done
-for a in requirement-reviewer coding-planner tdd-guide coding-assistant \
-         code-reviewer security-reviewer java-reviewer release-reviewer; do
-  sed -i '' "s/^name:.*/name: hicode-agent-$a/" \
-    "$HOME/.moss/agents/zhangdalong/learned-skills/hicode-agent-$a/SKILL.md"
-done
-
-# 3. 在 config.yaml 的 skills.enabled 列表添加 14 项
-#    hicode-hi, hicode-init, hicode-scope, hicode-tdd, hicode-review, hicode-release,
-#    hicode-agent-requirement-reviewer, hicode-agent-coding-planner, ...
-
-# 4. 重启 Moss server
-```
+验证范围和结果见 [安装流程回归记录](docs/INSTALLER_REGRESSION.md)。
 
 ---
 
