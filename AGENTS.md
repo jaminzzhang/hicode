@@ -4,7 +4,7 @@
 
 ## 1. 项目定位
 
-本仓库用于建设面向高严谨业务系统的 hicode 工程化体系，交付可复用的 Claude Code plugin、Agent 入口规则、上下文文档、直接执行型 Skill、专业子 Agent、规则、模板、Hook 说明和验收资产。
+本仓库用于建设面向高严谨业务系统的 hicode 工程化体系，交付可复用的 Claude Code plugin、Agent 入口规则、上下文文档、直接执行型 Skill、专业子 Agent、规则、模板和验收资产。
 
 本体系的默认服务对象是金融、保险、支付、清结算、账务、计费、订单履约等金融或类金融高严谨业务系统，以及其他对业务规则严谨性、逻辑边界、交易或数据一致性、可审计性有同等级要求的系统。后续 hicode 资产设计必须按高严谨业务系统风险标准处理领域业务逻辑严谨性、金额与关键数值精度、交易与数据一致性、状态流转、幂等、并发、权限、审计、隐私、适用监管与合规、生产变更、回滚和发布准入。
 
@@ -18,7 +18,7 @@
 
 1. 拼写、格式或已定位的局部修正：读取目标文件及适用约束即可，不要求全仓地图或实施计划。
 2. Skill、规则、模板或目录边界的语义修改：按需查 `CONTEXT.md` 中相关术语，以及直接相关资产与引用方。
-3. 实施工作包、跨资产重构或验收：读取当前任务对应计划的目标和验收段落；V3 重构入口为 `docs/V3_IMPLEMENTATION_PLAN.md`。
+3. 实施工作包、跨资产重构或验收：读取当前任务对应计划的目标和验收段落；V3 重构入口为 `docs/V3_IMPLEMENTATION_PLAN.md`；本轮任务与验收以 `docs/HARNESS_IMPROVEMENT_PLAN.md` 为准。
 
 不要默认读取 `docs/研发 AI 工程化方案V1.1.md`。该文件是需求草案，后续可能持续调整。
 
@@ -43,7 +43,7 @@
 
 ## 4. 资产目录规则
 
-本仓库根目录是 hicode 设计中心和 Claude Code / Codex plugin root，并提供 OpenCode agents/skills 本地安装入口。可直接被 Coding Agent 调用或安装的入口资产放在根目录一等目录中；Hook 支撑说明放在根目录 `hooks/` 下。
+本仓库根目录是 hicode 设计中心和 Claude Code / Codex plugin root，并提供 OpenCode agents/skills 本地安装入口。可直接被 Coding Agent 调用或安装的入口资产放在根目录一等目录中；Hook 拦截暂未支持，根目录 `hooks/` 只保留支持状态。
 
 目录边界：
 
@@ -53,7 +53,7 @@
 4. 根目录 `install.sh`：Claude Code plugin、Codex plugin 与 OpenCode agents/skills 安装器；不初始化目标项目、不复制本仓库 `docs/`、不创建 `.hicode/`。
 5. 根目录 `skills/`：Claude Code 可直接调用的 6 个 hicode 直接执行型 Skill：`hi`、`init`、`scope`、`tdd`、`review`、`release`；其中 `hi` 是总入口，`hicode:init`、`hicode:scope`、`hicode:tdd`、`hicode:review`、`hicode:release` 是场景路由表达。
 6. 根目录 `agents/`：hicode 专业子 Agent 源资产。
-7. 根目录 `hooks/`：当前 Hook 行为说明、配置示例、触发条件、阻断建议和审计字段；不由安装器自动启用。
+7. 根目录 `hooks/`：仅支持状态说明；不维护拦截配置、目录清单或 blocking 契约，不由安装器安装或启用。
 8. 根目录 `skill-opt/`：SkillOpt 管理侧离线评估优化目录，用于保存规划文档、脱敏样例规范、评估脚本说明和本地输出约定；非运行、非安装、非目标项目初始化资产，不保存未脱敏真实数据。
 9. `skills/<skill>/`：每个 Skill 的 `SKILL.md`、规则种子和具体模板文档均平铺在各自 Skill 根目录；不再在 Skill 内维护 `rules/`、`templates/` 或重复说明类 `README.md`。
 10. `skills/init/coding_rules.md`：`hicode:init` 用于创建或更新目标项目 `docs/rules/` 的种子规则；其他场景 Skill 不直接读取本文件。
@@ -61,7 +61,7 @@
 
 不要在本仓库产出隐藏源目录 `.hicode/`。当前 `hicode:init` 只初始化目标项目入口、上下文和项目规则文档，不复制 hicode plugin 内置资产到目标项目 `.hicode/`；`install.sh` 只安装 Claude Code plugin、Codex plugin 或 OpenCode agents/skills，不执行业务项目初始化。
 
-根目录 `references/` 已删除，不再作为当前资产目录新增或维护。历史 `references/docs/`、`references/prompts/`、`references/skills/`、`references/gates/`、`references/schemas/`、`references/examples/`、`references/init/`、`references/target-project/`、`references/rules/`、`references/templates/` 和 `references/hooks/` 内容应按 V3 计划拆解、归档或迁移；当前规则种子和模板文档放在对应 Skill 根目录，当前 Hook 说明放在根目录 `hooks/`。
+根目录 `references/` 已删除，不再作为当前资产目录新增或维护。历史 `references/docs/`、`references/prompts/`、`references/skills/`、`references/gates/`、`references/schemas/`、`references/examples/`、`references/init/`、`references/target-project/`、`references/rules/`、`references/templates/` 和 `references/hooks/` 内容应按 V3 计划拆解、归档或迁移；当前规则种子和模板文档放在对应 Skill 根目录，Hook 支持状态见根目录 `hooks/README.md`。
 
 ## 5. Agent 职责
 

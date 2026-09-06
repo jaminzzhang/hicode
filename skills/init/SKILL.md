@@ -19,6 +19,8 @@ description: 初始化 hicode 项目入口、规则和上下文。Use when 用�
 
 模板相对路径以本 Skill 目录解析，目标文件路径以已确认的目标项目根目录解析。只有重大、难逆且存在真实取舍的决策需要 ADR 草稿，此时才读取 [ADR-template.md](ADR-template.md)。
 
+入口同步、版本预览、升级影响或持续维护时，读取 [maintenance.md](maintenance.md)。已要求更新即授权本次有依据的可逆修改；只要求预览则不写。
+
 ## 范围与事实
 
 确认当前目录是目标项目而非 hicode 源仓库。Codex、OpenCode 等使用 `AGENTS.md`，Claude Code 使用 `CLAUDE.md`。根目录、平台或写入对象可由当前请求与宿主确定时直接继续；只有歧义会改变实际写入位置时才追问。

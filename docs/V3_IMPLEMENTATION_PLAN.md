@@ -1,5 +1,7 @@
 # V3 简化重构实施计划
 
+当前维护接续 [Harness 框架优化与验收](HARNESS_IMPROVEMENT_PLAN.md)。2026-09-06 用户确认暂不支持 Hook 拦截；下文已执行工作包中的 Hook 形态及旧展示/确认方式仅保留历史含义，当前执行以最新计划和运行资产为准。
+
 ## 1. 计划定位
 
 本计划用于执行 hicode V3 简化重构，将当前 hicode 从 V1/V2 建设期资产库收敛为更小、更清晰的 Claude Code plugin 和 hicode 设计中心。
@@ -12,7 +14,7 @@ hicode 的目标项目范围按“高严谨业务系统”定义：金融、保�
 
 ## 2. 已确认决策
 
-1. 根目录 `hooks/` 当前只保留 Hook 行为说明和目录索引；根目录 `references/` 已删除，不再作为当前资产目录维护。
+1. 根目录 `hooks/` 当前只保留暂未支持的状态说明；根目录 `references/` 已删除，不再作为当前资产目录维护。
 2. 根目录 `archive/` 是历史归档区，非运行、非安装、非默认检索。
 3. 根目录 `skills/` 保留 6 个入口：`hi`、`init`、`scope`、`tdd`、`review`、`release`；其中 `hi` 是总入口，`hicode:init`、`hicode:scope`、`hicode:tdd`、`hicode:review`、`hicode:release` 是场景路由表达。
 4. 6 个 Skill 要直接告诉 Coding Agent 做什么、按什么顺序做、何时停止和如何输出，不能只引用旧细粒度 Skill。

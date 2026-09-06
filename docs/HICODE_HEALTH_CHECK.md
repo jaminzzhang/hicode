@@ -20,8 +20,8 @@ bash scripts/health-check.sh
 4. `install.sh` 不复制 `.hicode/`，不初始化目标项目，不生成 `CLAUDE.md` 或 `AGENTS.md`。
 5. Agent 不复制旧通用规则全文，Agent 共性安全、权限、输出和停止条件写入各 Agent 正文。
 6. 当前资产保留安全红线、生产禁止事项、敏感信息保护和人工审批边界。
-7. plugin manifest、marketplace manifest 和 Hook 配置能被解析为 JSON，Claude marketplace manifest 也能被 validator 校验通过。
-8. `hooks/hook.json` 与 Hook Markdown 说明中的 Hook ID、默认模式、规则依据、blocking 条件和禁止动作保持一致。
+7. plugin manifest 和 marketplace manifest 能被解析为 JSON，Claude marketplace manifest 也能被 validator 校验通过。
+8. `hooks/` 只保留支持状态说明，不含可误认为已启用的拦截配置或规则文件。
 9. `install.sh --dry-run --yes`、`install.sh --opencode --dry-run --yes`、`install.sh --codex --dry-run --yes`、`install.sh --all --dry-run --yes` 和 `install.sh --uninstall --all --dry-run --yes` 可运行；`install.sh` 必须委托跨平台 Node 核心 `scripts/install.js`，`install.ps1` 必须作为 Windows PowerShell 入口委托同一 Node 核心；`scripts/install.js`、`scripts/install-opencode.js` 和 `scripts/install-codex.js` 语法有效；dry-run 必须展示 host platform；Claude marketplace 注册和 plugin install/uninstall 使用一致 scope；Codex dry-run 必须展示 marketplace-backed `codex plugin add/remove`，并只复制 `.codex-plugin/` 和 `skills/` 到 plugin bundle，不得回退到 `.agents/skills` direct skill 安装，也不得复制 `agents/`。
 10. `git diff --check` 无空白错误。
 11. 6 个场景 Skill 的 `SKILL.md` 不再引用旧共享路径或仓库 `references/`。
@@ -29,7 +29,7 @@ bash scripts/health-check.sh
 13. Skill 本地模板文档平铺在各自 `skills/<skill>/` 根目录，根目录 `references/` 不再存在；场景 Skill 不携带重复 `README.md` 生命周期说明。
 14. `skills/init/hicode-entry-section.md` 承载高严谨业务风险基线、单需求文档生命周期、`doc/versions/` 下带日期时间戳的 Review/Release 报告路径、写入边界和审批边界，并由 `hicode:init` 写入目标项目入口。
 15. 旧共享运行目录已移除；运行资产、安装器和 manifest 不得引用旧共享路径或恢复 `references/` 目录。
-16. 未被 Hook 目录使用的 `_hook-template.md` 不再保留。
+16. Hook 拦截暂未支持，健康检查不证明存在运行时门禁。
 17. OpenCode 转换后的 Skill frontmatter `name` 必须与安装目录一致；OpenCode Agent 使用文件名作为身份，frontmatter 不写 `name`，并显式写入 `mode: subagent`。
 18. Codex project scope 安装写入临时项目时，必须生成 `plugins/hicode/.codex-plugin/plugin.json`、`plugins/hicode/skills/` 和 `.agents/plugins/marketplace.json`，不得生成 `plugins/hicode/agents/`；marketplace entry 使用 `source: local`、`path: "./plugins/hicode"`、`policy.installation: AVAILABLE` 和 `policy.authentication: ON_INSTALL`。
 19. `hi`、`scope`、`tdd`、`review` 和 `release` 场景 Skill 不得引用 `../../agents/`，避免 Codex plugin bundle 出现不支持的 Agent 依赖。

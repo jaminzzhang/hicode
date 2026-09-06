@@ -265,27 +265,7 @@ check_cmd \
   "skill-opt DeepSeek train wrapper dry-run uses official SkillOpt env" \
   bash skill-opt/tests/test_deepseek_wrapper.sh
 
-check_cmd \
-  "unreferenced hook template is absent" \
-  bash -c "[ ! -e hooks/_hook-template.md ]"
-
-check_cmd "hook config parses as JSON" node -e "JSON.parse(require('fs').readFileSync('hooks/hook.json','utf8'))"
-check_cmd "hook catalog and documentation stay aligned" node -e "
-const fs = require('fs');
-const catalog = JSON.parse(fs.readFileSync('hooks/hook.json','utf8'));
-if (catalog.default_mode !== 'advisory' || catalog.auto_enable !== false) process.exit(1);
-const tick = String.fromCharCode(96);
-for (const hook of catalog.hooks || []) {
-  if (!hook.id || !hook.documentation || !hook.default_mode) process.exit(1);
-  const doc = fs.readFileSync(hook.documentation, 'utf8');
-  if (!doc.includes('| Hook ID | ' + tick + hook.id + tick + ' |')) process.exit(1);
-  if (!doc.includes('| 默认模式 | ' + tick + hook.default_mode + tick + ' |')) process.exit(1);
-  for (const rule of hook.rules || []) {
-    if (!doc.includes(rule)) process.exit(1);
-  }
-  if (!doc.includes('Blocking 条件') || !doc.includes('禁止动作')) process.exit(1);
-}
-"
+check_cmd "deferred Hook directory contains only support status" node -e "const fs=require('fs'); const files=fs.readdirSync('hooks'); if (files.length!==1 || files[0]!=='README.md') process.exit(1);"
 check_cmd "install.sh shell syntax is valid" bash -n install.sh
 check_cmd "cross-platform Node installer syntax is valid" node --check scripts/install.js
 check_cmd "skill trigger regression checker syntax is valid" node --check scripts/check-skill-trigger-regression.js

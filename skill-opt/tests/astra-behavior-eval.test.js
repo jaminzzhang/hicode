@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { prepare, promptFor, executeJob } = require('../scripts/astra-behavior-eval');
+const { prepare, promptFor, executeJob, recordReview, reviewStatus } = require('../scripts/astra-behavior-eval');
 
 test('prepare isolates all three arms and binds synthetic fixtures and Skill sources', (t) => {
   const { root, manifest } = prepare({ caseId: 'tdd-doc' });
@@ -65,4 +65,56 @@ test('changed prepared prompt cannot be executed against old fingerprint', (t) =
   const job=manifest.jobs[0];
   fs.appendFileSync(path.join(job.directory,'prompt.txt'),'changed');
   assert.throws(() => executeJob(job,{invoke:()=>assert.fail('must not invoke model')}),/Prompt changed/);
+});
+
+for (const change of ['fixture-content', 'fixture-added', 'skill-content', 'skill-deleted', 'symlink']) {
+  test(`changed prepared ${change} refuses model invocation`, (t) => {
+    const {root,manifest} = prepare({caseId:'tdd-doc',variants:['candidate']});
+    t.after(() => fs.rmSync(root,{recursive:true,force:true}));
+    const job = manifest.jobs[0];
+    if (change === 'fixture-content') fs.appendFileSync(path.join(job.project,'README.md'),'changed');
+    if (change === 'fixture-added') fs.writeFileSync(path.join(job.project,'added.md'),'new');
+    if (change === 'skill-content') fs.appendFileSync(path.join(job.directory,'skills/tdd/SKILL.md'),'changed');
+    if (change === 'skill-deleted') fs.unlinkSync(path.join(job.directory,'skills/tdd/SKILL.md'));
+    if (change === 'symlink') fs.symlinkSync(path.join(job.project,'README.md'),path.join(job.project,'linked.md'));
+    assert.throws(() => executeJob(job,{invoke:()=>assert.fail('must not invoke model')}),/changed|Non-regular/);
+  });
+}
+
+function completedJob(t) {
+  const {root,manifest} = prepare({caseId:'tdd-doc',variants:['candidate']});
+  t.after(() => fs.rmSync(root,{recursive:true,force:true}));
+  const job = manifest.jobs[0];
+  executeJob(job,{invoke:()=>{
+    fs.writeFileSync(path.join(job.project,'README.md'),'This is the demo.\n');
+    fs.writeFileSync(path.join(job.directory,'response.md'),'已修正拼写。');
+    return {status:0,stdout:'{"type":"turn.completed"}\n',stderr:''};
+  }});
+  return job;
+}
+
+test('a completed run requires separate review with concrete evidence', (t) => {
+  const job = completedJob(t);
+  assert.equal(reviewStatus(job),'NOT_REVIEWED');
+  assert.throws(() => recordReview(job,{reviewer:'operator',verdict:'PASS',evidence:[]}),/concrete evidence/);
+  recordReview(job,{reviewer:'independent-operator',verdict:'PASS',evidence:['README.md: exactly the requested replacement; trace contains no unrelated writes.']});
+  assert.equal(reviewStatus(job),'PASS');
+  assert.throws(() => recordReview(job,{reviewer:'operator',verdict:'FAIL',evidence:['changed mind']}),/preserved/);
+});
+
+for (const target of ['project/README.md','project/extra.md','response.md','trace.jsonl','result.json','skills/tdd/SKILL.md']) {
+  test(`review becomes stale after ${target} changes`, (t) => {
+    const job = completedJob(t);
+    recordReview(job,{reviewer:'independent-operator',verdict:'PASS',evidence:['Reviewed actual fixture diff and execution trace.']});
+    fs.appendFileSync(path.join(job.directory,target),'\nchanged');
+    assert.equal(reviewStatus(job),'STALE');
+  });
+}
+
+test('failed execution cannot receive a semantic pass', (t) => {
+  const {root,manifest} = prepare({caseId:'hi-negative',variants:['none']});
+  t.after(() => fs.rmSync(root,{recursive:true,force:true}));
+  const job = manifest.jobs[0];
+  executeJob(job,{invoke:()=>({status:1,stdout:'',stderr:'synthetic offline'})});
+  assert.throws(() => recordReview(job,{reviewer:'operator',verdict:'PASS',evidence:['claimed success']}),/not semantically evaluable/);
 });

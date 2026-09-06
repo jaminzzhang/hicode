@@ -16,6 +16,7 @@
 8. `run-review-skillopt-eval.py`：SkillOpt eval wrapper，注册本地 adapter 后调用 SkillOpt eval CLI。
 9. `run-review-train-deepseek.sh`：DeepSeek/OpenAI-compatible shell wrapper，按 SkillOpt 官方 `.env` 处理方式加载 `AZURE_OPENAI_*` 配置后启动训练。
 10. `python/hicode_review_skillopt/`：SkillOpt adapter、数据读取、split 生成、prompt 拼接、评分映射和 prompt fallback；复用 Node evaluator，把 `hard_pass`/`score` 映射为 SkillOpt `hard`/`soft`。
+11. `astra-behavior-eval.js`：24 个虚构工作流场景，准备与执行分离；绑定 Skill、夹具、运行产物和独立复核。边界与用法见 [ASTRA_BEHAVIOR_EVAL.md](../docs/ASTRA_BEHAVIOR_EVAL.md)。
 
 ## P4B 候选摘要约定
 
@@ -89,7 +90,7 @@ OPTIMIZER_DEPLOYMENT=deepseek-chat
 1. 更高区分度的脱敏样例增强。
 2. 候选人工采纳记录封装。
 3. SkillOpt prediction 目录的脱敏 aggregate summary。
-4. 真实 agent harness 回归，例如后续 `codex_exec` 或 `claude_code_exec`。
+4. 原生宿主自动发现、真实中途改向和跨压缩接续回归；现有显式加载回放不覆盖这些能力。
 
 ## 禁止动作
 
