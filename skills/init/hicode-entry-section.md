@@ -35,7 +35,7 @@
 
 按任务读取，不默认全量加载：
 
-1. 项目规则：目标项目入口文件和 `docs/rules/`。
+1. 项目规则：目标项目入口文件和 `docs/rules/` 的实际规则索引（默认 `docs/rules/README.md`）；按适用模块读取架构、代码、业务、测试验证及相关专项规则。已有等价目录通过索引引用，未确认建议不能作为实现依据、测试预期或新门禁。
 2. 长期上下文：`docs/DOMAIN_KNOWLEDGE.md`、`docs/PROJ_CONTEXT.md`、`docs/adr/`。
 3. 单需求上下文：`docs/features/<feature-id>/`；`feature-id` 不明确时先查 `docs/PROJ_CONTEXT.md` 的 Feature 索引。
 4. Review/Release 证据：相关 diff、分支、Commit、MR/PR、测试、CI、SQL、配置、脚本、缺陷和既有 `doc/versions/` 报告。
@@ -55,7 +55,7 @@
 | `docs/DOMAIN_KNOWLEDGE.md` | 领域术语、业务域、高严谨业务场景、可复用业务规则 |
 | `docs/PROJ_CONTEXT.md` | 项目定位、Feature 索引、模块结构、核心流程、接口依赖、历史风险 |
 | `docs/adr/` | 架构、治理或难逆决策记录 |
-| `docs/rules/` | 目标项目本地规则，记录适用范围、业务不变量、允许的实现方式与项目明确治理要求 |
+| `docs/rules/` | 项目规则与索引：架构、代码、业务、测试验证及适用专项规则，记录约束、范围、来源、验证方式与确认状态 |
 
 ## hicode 单需求文档生命周期
 

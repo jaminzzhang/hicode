@@ -58,6 +58,10 @@ _Avoid_: 当前能力规则源、初始化源资产、默认上下文、可执�
 `skills/init/coding_rules.md`，用于 `hicode:init` 创建或更新目标项目 `docs/rules/`。它是当前唯一内置规则种子；`references/rules/` 不再作为当前维护源或运行依赖。
 _Avoid_: 多套规则源并行、恢复 `references/rules/` 第二维护源、Prompt/Gate/Schema 独立一级目录继续承载当前规则、按旧资产类型换皮保留复杂度、规则散落在模板或归档区
 
+**目标项目规则**:
+目标项目必须满足的架构、代码、业务、测试验证及适用专项约束，通常由 `docs/rules/` 的规则索引定位，已有等价目录可通过索引引用。规则记录适用范围、约束与例外、验证方式、来源和确认状态；与描述领域事实的 `DOMAIN_KNOWLEDGE.md`、描述项目结构的 `PROJ_CONTEXT.md` 相互引用。代码现状和待确认建议不自动成为正式规则。
+_Avoid_: 只有编码风格、复制通用种子即完成规则建设、把代码行为当成业务规范、未确认建议成为新门禁、多份规则重复维护
+
 **单需求特性上下文**:
 目标项目 `docs/features/<feature-id>/feature_context.md`，用于记录单个需求或特性的目标、范围、业务规则、澄清点、风险、影响范围、测试和发布关注点。它替代旧命名 `PRD_CONTEXT.md`，以避免与项目级 `PROJ_CONTEXT.md` 混淆；需求完成后，只有经确认的稳定领域知识或项目结构知识才沉淀到 `DOMAIN_KNOWLEDGE.md` 或 `PROJ_CONTEXT.md`。
 _Avoid_: 项目级上下文、长期领域知识库、多个需求共用的上下文文件、与 `PROJ_CONTEXT.md` 混用

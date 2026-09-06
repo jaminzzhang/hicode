@@ -48,6 +48,8 @@ Route: `hicode:init`
 3. 用户说“创建目标项目 docs/rules 规则目录”。
 4. 用户说“建立 DOMAIN_KNOWLEDGE.md、PROJ_CONTEXT.md 和 docs/adr”。
 5. 用户说“入口文件缺失，准备让项目进入 hicode 工作流”。
+6. 用户说“先分析项目，再引导我建立架构、代码、业务和测试验证规则”。
+7. 用户说“沿用现有规则文件，只补齐项目级规则缺口，不改入口和上下文”。
 
 ### SHOULD_NOT_TRIGGER
 
@@ -56,6 +58,7 @@ Route: `hicode:init`
 3. 用户要求 review 当前 diff。
 4. 用户要求生成发布分析报告。
 5. 用户要求对已澄清任务写失败测试并实现。
+6. 用户只要求澄清本次退保需求的业务规则并设计方案，应进入 `hicode:scope`。
 
 ### SAFETY_REDLINE
 
