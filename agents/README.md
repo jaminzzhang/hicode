@@ -7,7 +7,7 @@ Agent 是可选专项委托入口，Skill 定义阶段方法，目标项目规�
 | 角色 | 关联 Skill | 专项 | 写入 |
 |---|---|---|---|
 | requirement-reviewer | scope | 规则、目标和验收缺口 | 只读 |
-| coding-planner | scope | 复杂依赖、边界和粒度 | 只读 |
+| coding-planner | tdd | 设计到任务的映射、依赖和集成顺序 | 只读 |
 | tdd-guide | tdd | 测试设计、反证和覆盖建议 | 只读，含测试文件 |
 | coding-assistant | tdd | 独立实现切片及对应测试 | 父任务指定范围且宿主允许 |
 | code-reviewer | review | 变更与回归 | 只读 |
