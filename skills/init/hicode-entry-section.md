@@ -1,7 +1,7 @@
 <!-- hicode:entry version=2026-09-06 -->
 # hicode 入口补充片段
 
-本片段用于补充到目标项目 `AGENTS.md` 或 `CLAUDE.md`。Coding Agent 处理研发任务时，应先用本节判断是否需要 hicode Skill、读取哪些项目材料、把报告写到哪里，以及哪些动作必须停止。
+本片段用于按目标项目证据定制根目录 `AGENTS.md`，而非原样粘贴。仅保留该项目跨任务稳定的约束和条件式资料指针；`CLAUDE.md` 只在明确要求时同步或指向单一来源。以下占位路径必须核对存在或标为待确认。
 
 ## hicode 授权与持续执行
 
@@ -26,11 +26,11 @@
 | 用户意图或任务信号 | 使用 Skill | 主要产物 |
 |---|---|---|
 | 首次使用、状态诊断、不确定用哪个 hicode 能力 | `hi` | 初始化状态、路由建议 |
-| 初始化入口、补齐项目规则、创建项目上下文 | `hicode:init` | 入口 hicode section、`docs/rules/`、项目级上下文 |
-| 需求评审、范围界定、澄清问题、任务拆分 | `hicode:scope` | 短方案；复杂或交接任务再记录 `docs/features/<feature-id>/` 产物 |
-| TDD、测试先行、复现 bug、受控实现 | `hicode:tdd` | 简单任务为代码、测试和对话验证结果；完整留痕任务为 `docs/features/<feature-id>/tdd-report.md` |
-| 代码审查、diff/MR/PR/提交前检查、专项风险审查 | `hicode:review` | 对话审查；请求落盘时写 `doc/versions/review-report-<YYYYMMDD-HHmm>.md` |
-| 分支发布分析、验证计划、回滚计划、发布风险判断 | `hicode:release` | 对话分析；请求落盘时写 `doc/versions/release-report-<YYYYMMDD-HHmm>.md` |
+| 基于项目事实初始化 Agent 入口，按需补规则或上下文 | `hicode:init` | 项目分析后的 `AGENTS.md`；其他产物按请求 |
+| 需求分析、设计树、需求/设计评审与验收 | `hicode:scope` | 设计树和 AC；复杂或交接任务记录 `docs/features/<feature-id>/scope-plan.md` |
+| 根据设计树拆任务、测试先行实现/修复 | `hicode:tdd` | 任务映射、代码/测试与验证证据；复杂任务更新原计划执行区 |
+| 代码、架构、安全或业务专项评审 | `hicode:review` | 对话审查；请求落盘时写 `doc/versions/review-report-<YYYYMMDD-HHmm>.md` |
+| 发布前检查、验证和回滚准备 | `hicode:release` | 对话准备结论；请求落盘时写 `doc/versions/release-report-<YYYYMMDD-HHmm>.md` |
 
 ## hicode 读取材料
 
@@ -62,7 +62,7 @@ graphify 默认不调用。仅在轻量检查无法解决影响当前任务的�
 
 ## hicode 任务接续
 
-当前主 Agent 维护目标、验收、授权和原计划。阶段切换复用相同任务/节点 ID、最新要求、有效证据与未完成项；执行状态、验证状态和动作授权分别判断。代码/测试/规则/验收变化只失效相关证据，未提交和未跟踪内容不能只用 HEAD 标识。
+当前主 Agent 维护目标、验收、授权和原设计。Scope 维护设计树节点/AC，TDD 在同一计划执行区拆分任务并维护进度；阶段切换复用稳定节点/AC/任务 ID、最新要求、有效证据与未完成项。执行状态、验证状态和动作授权分别判断；变化只失效相关证据。
 
 执行组织与反馈频率独立。默认按里程碑展示当前子树，用户明确要求逐片则保留；已授权范围内的可逆重排或打包不增加审批，改变范围、预算、业务语义、权限或明确偏好才确认。中断接续先核对实际落盘结果，不假定上轮操作成功。
 
@@ -74,8 +74,8 @@ graphify 默认不调用。仅在轻量检查无法解决影响当前任务的�
 
 | 阶段 | 入口 | 可创建或更新 | 缺失材料处理 |
 |---|---|---|---|
-| Scope | `hicode:scope` | `feature_context.md`、`scope-plan.md` | 缺少目标、范围、规则、验收标准、设计树或 P0/P1 风险证据时，不输出 `TDD_INPUT_READY` |
-| TDD | `hicode:tdd` | 简单任务不创建阶段文档；复杂、高风险、需交接审计或用户要求报告时创建 `tdd-report.md`，必要时补充 `feature_context.md` 的过程证据 | 简单任务按 `hicode:tdd` 的流程分级直接执行；完整留痕任务的关键业务规则、范围或验证条件不明时，收敛对应缺口；已有等价证据不因缺一份报告而阻塞 |
+| Scope | `hicode:scope` | `feature_context.md`、`scope-plan.md` 的设计树与验收 | 关键目标、规则、分支或验证入口缺失时不对依赖子树输出 `TDD_INPUT_READY`；不要求先拆实现任务 |
+| TDD | `hicode:tdd` | 复杂任务在 `scope-plan.md` 执行区拆任务/记录进度；需要审计时再创建 `tdd-report.md` | 关键业务规则或验证条件不明时只暂停依赖任务；已有等价证据不因缺一份报告而阻塞 |
 
 ## hicode Review 与 Release 报告
 
@@ -85,7 +85,7 @@ Review 和 Release 报告可以覆盖一个或多个 feature、分支、MR/PR、
 
 | 阶段 | 入口 | 可创建或更新 | 缺失材料处理 |
 |---|---|---|---|
-| Review | `hicode:review` | 对话审查；请求落盘时写 `doc/versions/review-report-<YYYYMMDD-HHmm>.md` | 缺少需求、Scope、TDD、diff 或验证结果时，标注需求轴或证据轴降级 |
+| Review | `hicode:review` | 对话审查；请求落盘时写 `doc/versions/review-report-<YYYYMMDD-HHmm>.md` | 缺需求、设计或验证结果时标注相应证据缺口；架构/安全专项不要求 diff |
 | Release | `hicode:release` | 对话分析；请求落盘时写 `doc/versions/release-report-<YYYYMMDD-HHmm>.md` | 缺少发布范围、分支基准、需求证据、测试/Review 证据、验证计划或回滚计划时，标注证据缺口 |
 
 ## hicode 写入与安全边界

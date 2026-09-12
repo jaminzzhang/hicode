@@ -10,7 +10,7 @@ Claude Code 通过 plugin marketplace 安装；OpenCode 通过 `install.sh --ope
 
 本 plugin 安装动作不执行目标项目初始化，不扫描代码，不生成 `CLAUDE.md`、`AGENTS.md` 或项目本地运行目录。
 
-目标项目初始化由 `hicode:init` 按用户请求中的写入范围执行，只创建或补充目标项目入口、上下文和项目规则文档；同一任务已有授权持续有效。
+目标项目初始化由 `hicode:init` 基于项目证据创建或增量更新 `AGENTS.md`；规则、上下文与 `CLAUDE.md` 按用户明确范围处理。同一任务已有授权持续有效。
 
 ---
 
@@ -109,7 +109,7 @@ Claude Code 或 Codex CLI 返回 plugin 已不存在时，卸载视为幂等成�
 
 安装器只写入所选平台的安装目录和配置。项目级安装会写入指定项目的 `.opencode/` 或 Codex marketplace 与 plugin bundle，不生成业务代码或项目初始化文档，不操作生产环境。
 
-目标项目初始化应在业务仓库中显式调用 `hicode:init`。默认只创建或补充 `CLAUDE.md` / `AGENTS.md`、项目上下文和 RULES 文档；不复制 plugin 内置能力到目标项目运行目录。
+目标项目初始化应在业务仓库中显式调用 `hicode:init`。默认只创建或补充经项目分析定制的 `AGENTS.md`；其他文档按需维护，不复制 plugin 内置能力到目标项目运行目录。
 
 ---
 
