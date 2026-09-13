@@ -1,18 +1,20 @@
 {
   "name": "hicode",
   "version": "0.1.5",
-  "description": "hicode Claude Code plugin for high-integrity business and transactional system Coding Agent workflows",
+  "description": "hicode workflows for diverse software systems with risk-based high-integrity business safeguards",
   "author": {
     "name": "hicode"
   },
   "license": "UNLICENSED",
   "keywords": [
     "hicode",
+    "software-development",
+    "web",
+    "services",
+    "data",
+    "ai",
+    "developer-tools",
     "high-integrity-systems",
-    "transactional-systems",
-    "quasi-financial",
-    "insurance-core",
-    "financial-core",
     "coding-agent",
     "skills",
     "init",

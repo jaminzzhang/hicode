@@ -1,18 +1,20 @@
 {
   "name": "hicode",
   "version": "0.1.5",
-  "description": "hicode Codex plugin for high-integrity business and transactional system Coding Agent workflows",
+  "description": "hicode workflows for diverse software systems with risk-based high-integrity business safeguards",
   "author": {
     "name": "hicode"
   },
   "license": "UNLICENSED",
   "keywords": [
     "hicode",
+    "software-development",
+    "web",
+    "services",
+    "data",
+    "ai",
+    "developer-tools",
     "high-integrity-systems",
-    "transactional-systems",
-    "quasi-financial",
-    "insurance-core",
-    "financial-core",
     "coding-agent",
     "skills",
     "init",
@@ -24,8 +26,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "hicode",
-    "shortDescription": "High-integrity business coding workflows.",
-    "longDescription": "Reusable Codex skills for target-project initialization, scope clarification, TDD implementation, review, and release checks for financial, quasi-financial, and other high-integrity business systems.",
+    "shortDescription": "Software workflows with high-integrity safeguards.",
+    "longDescription": "Reusable workflows for web/client, service, data, AI, library/CLI and realtime systems, with high-integrity safeguards for financial, quasi-financial and critical business modules. Covers initialization, design, user-confirmed TDD tasks, review and release preparation.",
     "developerName": "hicode",
     "category": "Productivity",
     "capabilities": [

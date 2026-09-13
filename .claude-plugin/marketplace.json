@@ -10,7 +10,7 @@
   "plugins": [
     {
       "name": "hicode",
-      "description": "hicode Claude Code plugin for high-integrity business and transactional system Coding Agent workflows",
+      "description": "hicode workflows for diverse software systems with risk-based high-integrity business safeguards",
       "source": "./",
       "version": "0.1.5"
     }

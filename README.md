@@ -4,7 +4,7 @@
 
 本仓库根目录是 hicode 的设计中心，也是面向 Claude Code 与 Codex 的 plugin root，并提供 OpenCode agents/skills 和 **Moss learned-skills** 安装入口。
 
-hicode 默认面向金融、保险、支付、清结算、账务、计费、订单履约等金融或类金融高严谨业务系统，也适用于其他对业务规则严谨性、逻辑边界、交易或数据一致性、可审计性有同等级要求的系统。
+hicode 面向多类型软件系统研发，采用通用研发核心与可组合的专项增强，覆盖 Web/客户端、后端服务、数据、AI、SDK/CLI、游戏/实时交互及高严谨业务系统。按模块特征和失败影响选择设计、测试、评审与发布证据；金融、保险和关键权益保障是 hicode 的特色能力，贯穿领域规则、金额精度、一致性、审计与恢复验证。具体选择与扩展见 [系统特征指南](skills/hi/system-profiles.md)。
 
 Claude Code 通过 plugin marketplace 安装；OpenCode 通过 `install.sh --opencode` 把 hicode 的 agents 和 skills 转换复制到 OpenCode 用户级或项目级目录；Codex 通过 `install.sh --codex` 把 hicode 作为 `.codex-plugin` plugin bundle 写入本地 marketplace 并执行 `codex plugin add`；**Moss** 通过 `node scripts/install.js --moss` 安装到 Moss 的 learned-skills 目录。
 

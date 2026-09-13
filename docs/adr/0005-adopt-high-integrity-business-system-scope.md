@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Partially superseded — 2026-09-13 用户确认多类型系统适配，当前定位见 [AGENTS.md](../../AGENTS.md)，接续记录见 [多类型系统适配与验收](../SYSTEM_ADAPTABILITY_2026-09-13.md)。本文关于默认服务对象和统一范围的条款保留为历史决策；金融与关键权益保障继续适用。
 
 ## Context
 
