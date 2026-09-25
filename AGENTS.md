@@ -55,13 +55,13 @@
 6. 根目录 `agents/`：hicode 专业子 Agent 源资产。
 7. 根目录 `hooks/`：仅支持状态说明；不维护拦截配置、目录清单或 blocking 契约，不由安装器安装或启用。
 8. 根目录 `skill-opt/`：SkillOpt 管理侧离线评估优化目录，用于保存规划文档、脱敏样例规范、评估脚本说明和本地输出约定；非运行、非安装、非目标项目初始化资产，不保存未脱敏真实数据。
-9. `skills/hi/system-profiles.md`：系统特征、专项增强与扩展契约的唯一内置说明，其他阶段按需引用；不作为新的 Skill 或强制初始化步骤。`skills/<skill>/`：每个 Skill 的 `SKILL.md`、规则种子和具体模板文档均平铺在各自 Skill 根目录；不再在 Skill 内维护 `rules/`、`templates/` 或重复说明类 `README.md`。
-10. `skills/init/coding_rules.md`：`hicode:init` 用于创建或更新目标项目 `docs/rules/` 的种子规则；其他场景 Skill 不直接读取本文件。
+9. `skills/hi/system-profiles.md`：系统特征、专项增强与扩展契约的唯一内置说明，其他阶段按需引用；不作为新的 Skill 或强制初始化步骤。`skills/<skill>/`：每个 Skill 的 `SKILL.md`、条件资源和具体模板文档均平铺在各自 Skill 根目录；不再在 Skill 内维护 `rules/`、`templates/` 或重复说明类 `README.md`。
+10. `skills/hi/coding-rules.md`：通用工程规则的唯一共享运行源，由 Scope、TDD、Review、Release 按任务直接读取，Init 在项目规则建设时引用，Hi 仅在规则用法诊断时读取；无需先初始化。目标项目明确适用规则覆盖对应默认值，Init 只维护项目特有约束与覆盖关系，不复制整份基线。专业 Agent 经关联 Skill 获取相同规则。
 11. 根目录 `archive/`：历史归档区，非运行、非安装、非默认检索；当前 Skill、Agent、Rule、Template 和 Hook 不得依赖归档资产。
 
 不要在本仓库产出隐藏源目录 `.hicode/`。当前 `hicode:init` 只初始化目标项目入口、上下文和项目规则文档，不复制 hicode plugin 内置资产到目标项目 `.hicode/`；`install.sh` 只安装 Claude Code plugin、Codex plugin 或 OpenCode agents/skills，不执行业务项目初始化。
 
-根目录 `references/` 已删除，不再作为当前资产目录新增或维护。历史 `references/docs/`、`references/prompts/`、`references/skills/`、`references/gates/`、`references/schemas/`、`references/examples/`、`references/init/`、`references/target-project/`、`references/rules/`、`references/templates/` 和 `references/hooks/` 内容应按 V3 计划拆解、归档或迁移；当前规则种子和模板文档放在对应 Skill 根目录，Hook 支持状态见根目录 `hooks/README.md`。
+根目录 `references/` 已删除，不再作为当前资产目录新增或维护。历史 `references/docs/`、`references/prompts/`、`references/skills/`、`references/gates/`、`references/schemas/`、`references/examples/`、`references/init/`、`references/target-project/`、`references/rules/`、`references/templates/` 和 `references/hooks/` 内容应按 V3 计划拆解、归档或迁移；当前共享工程规则、条件资源和模板文档放在对应 Skill 根目录，Hook 支持状态见根目录 `hooks/README.md`。
 
 ## 5. Agent 职责
 

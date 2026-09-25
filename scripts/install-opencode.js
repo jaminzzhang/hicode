@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 const fs = require("fs");
 const path = require("path");
+const { rewriteSkillLinks } = require("./install-skill-links");
 
 const [, , mode, root, skillsOut, agentsOut] = process.argv;
 const skillNames = ["hi", "init", "scope", "tdd", "review", "release"];
@@ -96,6 +97,7 @@ function install() {
     const dest = path.join(skillsOut, `hicode-${skill}`);
     resetTarget(dest, "hicode");
     copyDir(path.join(root, "skills", skill), dest);
+    rewriteSkillLinks(dest, skillNames);
     const skillPath = path.join(dest, "SKILL.md");
     fs.writeFileSync(
       skillPath,

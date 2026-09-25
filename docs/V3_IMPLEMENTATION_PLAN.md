@@ -197,13 +197,15 @@ V3 工作包编号使用 `V3-P<阶段号>-WP<序号>`。
 
 ### 当前收敛形态说明
 
+2026-09-25 接续：旧工作包中的 Init 专用规则种子约定已由用户确认的共享运行基线取代。本节描述当前边界；后文保留的旧工作包不作为旧路径的执行要求。依据见 `AGENTS.md` 与 `docs/HARNESS_IMPROVEMENT_PLAN.md` 对应记录。
+
 V3 后续维护已将上述 P3 中间目录进一步收敛：
 
-1. 当前唯一内置规则种子为 `skills/init/coding_rules.md`，用于 `hicode:init` 创建或更新目标项目 `docs/rules/`；不再维护 `references/rules/` 作为当前规则目录。
+1. 通用工程规则唯一维护于 `skills/hi/coding-rules.md`，相关 Skill 按任务直接读取，无需先初始化；不再维护 Init 专用种子或 `references/rules/` 规则目录。
 2. 当前模板文档平铺在对应 `skills/<skill>/` 根目录；不再维护 `references/templates/` 作为当前模板目录。
 3. `skills/init/hicode-entry-section.md` 维护单需求文档生命周期、写入边界和审批边界，并由 `hicode:init` 写入目标项目入口；`scope`、`tdd`、`review` 和 `release` Skill 不再携带 `README.md` 副本。
 4. Hook 行为说明已提升到根目录 `hooks/`；根目录 `references/` 已删除，不再作为当前资产目录。
-5. `hicode:init` 执行时读取 `skills/init/coding_rules.md` 作为目标项目 `docs/rules/` 种子，其他场景 Skill 执行时读取目标项目入口规则、目标项目规则文件和本 Skill 根目录中的具体模板文档；Agent 共性安全、权限、输出和停止条件写入各 Agent 正文，不再维护共享运行镜像。
+5. `hicode:init` 在规则建设时引用通用基线，维护目标项目特有约束及明确覆盖项；其他场景 Skill 读取适用基线、目标项目入口及规则与必要条件资源。专业 Agent 经关联 Skill 获取基线；Agent 共性安全、权限、输出和停止条件仍在角色与阶段入口维护，工程基线不提供额外权限。
 6. 本节保留 P3 原工作包描述作为历史执行计划；当前新资产必须以 `AGENTS.md`、`CONTEXT.md`、`skills/init/hicode-entry-section.md`、`hooks/` 和实际文件结构为准。
 
 ## 9. V3-P4 Skill 直接执行化

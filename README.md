@@ -12,6 +12,8 @@ Claude Code 通过 plugin marketplace 安装；OpenCode 通过 `install.sh --ope
 
 目标项目初始化由 `hicode:init` 基于项目证据创建或增量更新 `AGENTS.md`；规则、上下文与 `CLAUDE.md` 按用户明确范围处理。同一任务已有授权持续有效。
 
+[通用工程规则](skills/hi/coding-rules.md) 是共享运行基线，Scope、TDD、Review、Release 按任务直接读取，无需先初始化或调用 Hi。项目明确适用规则覆盖对应默认值；Init 只维护项目特有约束及覆盖关系，不复制整份基线。纯文案、格式和用法问答不默认加载工程规则。
+
 ---
 
 ## 2. 目录结构

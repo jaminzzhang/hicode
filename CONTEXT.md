@@ -47,20 +47,20 @@ _Avoid_: Harness 交付资产目录、试点仓库文档目录
 _Avoid_: `harness-assets/plugins/` 二级副本、只供 plugin 使用的临时快照、与旧 `harness-assets/` 源资产并行维护
 
 **hicode Skill 本地运行资产**:
-各场景 Skill 目录内用于目标项目执行的最小本地资产。`hicode:init` 可以读取 `skills/init/coding_rules.md` 作为创建或更新目标项目 `docs/rules/` 的种子规则；其他场景 Skill 不读取本仓库规则副本，只读取目标项目入口规则和 `docs/rules/`。各 Skill 的具体模板文档平铺在 Skill 根目录，只在目标项目文档缺失且需要创建草稿时使用；单需求生命周期规则写入目标项目入口，不在每个场景 Skill 下复制 `README.md`。
-_Avoid_: 非 init Skill 必读本仓库 `coding_rules.md`、Skill 直接读取本仓库 Hook 说明替代目标项目规则、把模板当成目标项目事实、在非 init 场景读取项目级模板替代 `docs/DOMAIN_KNOWLEDGE.md` 或 `docs/PROJ_CONTEXT.md`、每个场景 Skill 维护重复生命周期 README
+各场景 Skill 目录内用于目标项目执行的最小本地资产。通用工程规则由 `skills/hi/coding-rules.md` 单一维护，相关 Skill 按任务读取，不依赖初始化；目标项目入口与实际规则索引提供项目特有约束及覆盖项。各 Skill 的具体模板文档平铺在 Skill 根目录，只在目标项目文档缺失且需要创建草稿时使用；单需求生命周期规则写入目标项目入口，不在每个场景 Skill 下复制 `README.md`。
+_Avoid_: 把共享工程规则绑定为 Init 专用种子、Skill 直接读取本仓库 Hook 说明替代目标项目规则、把模板当成目标项目事实、在非 init 场景读取项目级模板替代 `docs/DOMAIN_KNOWLEDGE.md` 或 `docs/PROJ_CONTEXT.md`、每个场景 Skill 维护重复生命周期 README
 
 **hicode 历史归档区**:
 根目录 `archive/`，用于保存从 `references/` 移出的历史资产和追溯材料。归档区是非运行、非安装、非默认检索目录，只保留历史追溯价值；当前 Skill、Agent、manifest、profile、入口模板和 README 不应依赖其中内容。
 _Avoid_: 当前能力规则源、初始化源资产、默认上下文、可执行 Skill/Gate/Schema 来源
 
-**hicode init 规则种子**:
-`skills/init/coding_rules.md`，用于 `hicode:init` 创建或更新目标项目 `docs/rules/`。它是当前唯一内置规则种子；`references/rules/` 不再作为当前维护源或运行依赖。
-_Avoid_: 多套规则源并行、恢复 `references/rules/` 第二维护源、Prompt/Gate/Schema 独立一级目录继续承载当前规则、按旧资产类型换皮保留复杂度、规则散落在模板或归档区
+**hicode 通用工程规则**:
+`skills/hi/coding-rules.md`，按真实任务边界选择的共享运行基线，包含稳定 CR 编号、适用条件、约束与检查依据。相关 Skill 直接读取，专业 Agent 经关联 Skill 获取；无需调用 hi 或先执行 Init。目标项目明确规则覆盖对应默认值，其余适用条目仍有效；基线不代表项目业务事实，不提供执行权限。Init 维护项目特有约束和来源明确的覆盖项，不复制整份基线。
+_Avoid_: 初始化后才生效、重复规则副本、把基线当业务事实、用项目相对路径定位插件资源、规则散落在模板或归档区
 
 **目标项目规则**:
 目标项目必须满足的架构、代码、业务、测试验证及适用专项约束，通常由 `docs/rules/` 的规则索引定位，已有等价目录可通过索引引用。规则记录适用范围、约束与例外、验证方式、来源和确认状态；与描述领域事实的 `DOMAIN_KNOWLEDGE.md`、描述项目结构的 `PROJ_CONTEXT.md` 相互引用。代码现状和待确认建议不自动成为正式规则。
-_Avoid_: 只有编码风格、复制通用种子即完成规则建设、把代码行为当成业务规范、未确认建议成为新门禁、多份规则重复维护
+_Avoid_: 只有编码风格、复制通用基线即完成规则建设、把代码行为当成业务规范、未确认建议成为新门禁、多份规则重复维护
 
 **单需求特性上下文**:
 目标项目 `docs/features/<feature-id>/feature_context.md`，用于记录单个需求或特性的目标、范围、业务规则、澄清点、风险、影响范围、测试和发布关注点。它替代旧命名 `PRD_CONTEXT.md`，以避免与项目级 `PROJ_CONTEXT.md` 混淆；需求完成后，只有经确认的稳定领域知识或项目结构知识才沉淀到 `DOMAIN_KNOWLEDGE.md` 或 `PROJ_CONTEXT.md`。
@@ -95,7 +95,7 @@ _Avoid_: 自动发布、最终发布审批、生产操作、核心场景测试�
 _Avoid_: 安装即启用、将说明当执行器、从目录名推断自动安全保障
 
 **hicode Markdown 结构化输出规则**:
-当前用于约束 Skill、Agent、Review 和门禁类输出的 Markdown 规则，记录固定字段、稳定枚举、风险等级、建议结论、问题列表、证据记录和未执行验证原因。旧 JSON Schema 文件不再作为当前有效资产；仍有效的字段和枚举压缩进根目录 Skill、专业 Agent 或 `skills/init/coding_rules.md` 生成的目标项目规则中。
+当前用于约束 Skill、Agent、Review 和门禁类输出的 Markdown 规则，记录固定字段、稳定枚举、风险等级、建议结论、问题列表、证据记录和未执行验证原因。旧 JSON Schema 文件不再作为当前有效资产；仍有效的字段和枚举维护于对应 Skill、专业 Agent 或目标项目明确规则中；通用工程规则只约束质量与证据，不重复报告格式。
 _Avoid_: 当前 Skill 读取 JSON Schema、为未接入自动校验的结构保留独立 JSON、每个场景自定义冲突字段、把建议结论写成审批状态
 
 **授权继承与流程默认值**:

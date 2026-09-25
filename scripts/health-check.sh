@@ -82,7 +82,7 @@ check_no_match \
   skills agents hooks
 
 check_no_match \
-  "skill entries do not read shared or repository references directly" \
+  "skill entries do not read retired shared directories or repository references" \
   '(_shared|hicode-shared|references/)' \
   skills/hi/SKILL.md skills/init/SKILL.md skills/scope/SKILL.md skills/tdd/SKILL.md skills/review/SKILL.md skills/release/SKILL.md
 
@@ -92,9 +92,9 @@ check_no_match \
   skills agents install.sh .claude-plugin/plugin.json .codex-plugin/plugin.json
 
 check_no_match \
-  "non-init skill entries do not read local coding_rules seed" \
-  'coding_rules\.md' \
-  skills/hi/SKILL.md skills/scope/SKILL.md skills/tdd/SKILL.md skills/review/SKILL.md skills/release/SKILL.md
+  "runtime assets do not reference the retired init seed" \
+  '(skills/init/coding_rules\.md|\.\./init/coding_rules\.md|\]\(coding_rules\.md\))' \
+  skills agents
 
 check_no_match \
   "agents do not read repository references directly" \
@@ -201,12 +201,12 @@ check_cmd \
   node -e "const fs=require('fs'); const s=fs.readFileSync('skills/init/hicode-entry-section.md','utf8'); for (const needle of ['## hicode 高严谨业务风险基线','按系统特征和项目证据判断风险','## hicode 单需求文档生命周期','docs/features/<feature-id>/','doc/versions/review-report-<YYYYMMDD-HHmm>.md','doc/versions/release-report-<YYYYMMDD-HHmm>.md','不放入某个 feature 目录','不得套用或编造','不代表最终审批']) { if (!s.includes(needle)) process.exit(1); }"
 
 check_cmd \
-  "init seed rule exists only under init skill root" \
-  bash -c "[ -f skills/init/coding_rules.md ] && [ ! -e references ]"
+  "shared engineering rules exist without the retired init seed" \
+  bash -c "[ -f skills/hi/coding-rules.md ] && [ ! -e skills/init/coding_rules.md ] && [ ! -e references ]"
 
 check_cmd \
-  "non-init skills do not carry local coding_rules seed copies" \
-  bash -c "for skill in hi scope tdd review release; do [ ! -e skills/\$skill/coding_rules.md ] || exit 1; done"
+  "scenario skills do not carry duplicate engineering rules" \
+  bash -c "for skill in init scope tdd review release; do [ ! -e skills/\$skill/coding-rules.md ] && [ ! -e skills/\$skill/coding_rules.md ] || exit 1; done"
 
 check_cmd \
   "skill-local runtime documents are present and duplicate references directory is absent" \

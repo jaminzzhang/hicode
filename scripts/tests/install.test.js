@@ -5,6 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { spawnSync } = require('node:child_process');
 const { updateEnabledSkills, checkSkillStatus } = require('../install-moss-utils');
+const { checkSkillResources } = require('../check-skill-resources');
 const root = path.resolve(__dirname, '../..');
 const skills = ['hi', 'init', 'scope', 'tdd', 'review', 'release'];
 const agents = ['requirement-reviewer', 'coding-planner', 'tdd-guide', 'coding-assistant', 'code-reviewer', 'security-reviewer', 'java-reviewer', 'release-reviewer'];
@@ -18,6 +19,18 @@ function fixture(t) {
 }
 function ok(result) { assert.equal(result.status, 0, result.stderr || result.stdout); }
 function write(file, text) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); }
+function assertSharedRulesReachable(directory, prefix = '') {
+  assert.deepEqual(checkSkillResources(directory).errors, []);
+  const shared = path.join(directory, `${prefix}hi/coding-rules.md`);
+  assert.equal(fs.readFileSync(shared, 'utf8'), fs.readFileSync(path.join(root, 'skills/hi/coding-rules.md'), 'utf8'));
+  for (const skill of skills) {
+    const entry = path.join(directory, `${prefix}${skill}/SKILL.md`);
+    const links = [...fs.readFileSync(entry, 'utf8').matchAll(/\]\(([^)]*coding-rules\.md)\)/g)];
+    assert.equal(links.length, 1, `${skill}: shared rules must be directly reachable`);
+    assert.equal(path.resolve(path.dirname(entry), links[0][1]), shared);
+    assert.ok(!fs.existsSync(path.join(directory, `${prefix}${skill}/coding_rules.md`)));
+  }
+}
 
 test('invalid arguments and non-interactive prompts fail without writes', t => {
   const f = fixture(t);
@@ -38,6 +51,7 @@ test('relative OpenCode paths resolve from caller and repeated uninstall preserv
   write(path.join(dest, 'agents/custom.md'), 'keep');
   ok(f.run(args)); ok(f.run(args));
   for (const skill of skills) assert.match(fs.readFileSync(path.join(dest, `skills/hicode-${skill}/SKILL.md`), 'utf8'), new RegExp(`^name: hicode-${skill}$`, 'm'));
+  assertSharedRulesReachable(path.join(dest, 'skills'), 'hicode-');
   const reviewer = fs.readFileSync(path.join(dest, 'agents/hicode-code-reviewer.md'), 'utf8');
   assert.ok(reviewer.includes(path.join(dest, 'skills/hicode-review/SKILL.md')));
   assert.ok(!fs.existsSync(path.join(dest, 'docs')));
@@ -58,6 +72,7 @@ test('Codex custom bundle path, update, and uninstall preserve other marketplace
   assert.equal(data.plugins[1].source.path, './中文 bundles/hicode');
   const bundle = path.join(f.env.CODEX_PLUGIN_ROOT, 'hicode');
   assert.deepEqual(fs.readdirSync(bundle).sort(), ['.codex-plugin', 'skills']);
+  assertSharedRulesReachable(path.join(bundle, 'skills'));
   ok(f.run([...args, '--uninstall'])); ok(f.run([...args, '--uninstall']));
   assert.ok(!fs.existsSync(bundle));
   assert.deepEqual(JSON.parse(fs.readFileSync(market)).plugins, [other]);
@@ -154,6 +169,7 @@ test('Moss custom agent installs for real, fixes links, and preserves unrelated 
   const learned = path.join(path.dirname(config), 'learned-skills');
   assert.equal(fs.readdirSync(learned).length, 14);
   for (const id of ids) assert.ok(fs.readFileSync(path.join(learned, id, 'SKILL.md'), 'utf8').includes(`name: ${id}\n`));
+  assertSharedRulesReachable(learned, 'hicode-');
   assert.ok(fs.readFileSync(path.join(learned, 'hicode-agent-code-reviewer/SKILL.md'), 'utf8').includes('../hicode-review/SKILL.md'));
   write(path.join(learned, 'custom/SKILL.md'), 'keep');
   ok(f.run([...args, '--uninstall'])); ok(f.run([...args, '--uninstall']));

@@ -15,7 +15,7 @@ description: 按项目证据初始化 AGENTS.md。Use when 用户要求 hicode �
 |---|---|---|
 | 说明初始化方案 | 给预计文件、已有依据和缺口，不写文件 | 仅查请求涉及的材料 |
 | 初始化或同步 Agent 入口（默认） | 分析目标项目后创建或增量更新 `AGENTS.md`；保留已有约束与定制 | [hicode-entry-section.md](hicode-entry-section.md)、[maintenance.md](maintenance.md) |
-| 引导或补齐项目规则 | 分析相关证据，按授权写规则和索引 | [project-rules.md](project-rules.md)；转化共性基线时再读 [coding_rules.md](coding_rules.md) |
+| 引导或补齐项目规则 | 分析相关证据，按授权写项目约束和索引 | [project-rules.md](project-rules.md)；选择适用基线时读 [通用工程规则](../hi/coding-rules.md) |
 | 只补项目上下文 | 已有事实直接补齐，未知项单列 | 创建对应文档时读 [DOMAIN_KNOWLEDGE.md](DOMAIN_KNOWLEDGE.md) 或 [PROJ_CONTEXT.md](PROJ_CONTEXT.md) |
 | 明确要求建设规则和上下文 | 在 `AGENTS.md` 之外补用户指定的规则与事实文档 | 按各分支逐项加载；不预读全部模板 |
 

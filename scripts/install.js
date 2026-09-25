@@ -5,6 +5,7 @@ const path = require("path");
 const readline = require("readline");
 const { spawnSync } = require("child_process");
 const { updateEnabledSkills, checkSkillStatus } = require("./install-moss-utils");
+const { rewriteSkillLinks } = require("./install-skill-links");
 
 if (Number(process.versions.node.split(".")[0]) < 18) {
   process.stderr.write("Error: hicode requires Node.js 18 or later.\n");
@@ -209,7 +210,7 @@ function validatePluginAssets() {
   }
 
   for (const runtimeDoc of [
-    "skills/init/coding_rules.md",
+    "skills/hi/coding-rules.md",
     "skills/init/hicode-entry-section.md",
     "skills/init/DOMAIN_KNOWLEDGE.md",
     "skills/init/PROJ_CONTEXT.md",
@@ -297,8 +298,8 @@ function installClaudeCode() {
   log(`  Plugin: ${pluginName}@${marketplaceName}`);
   log(`  Scope: ${state.installScope}`);
   log("  Runtime assets: skills/ declared by .claude-plugin/plugin.json; agents/ loaded from Claude Code plugin root conventions");
-  log("  Init seed rule: skills/init/coding_rules.md");
-  log("  Skill-local documents: concrete templates only; lifecycle rules live in target entry");
+  log("  Shared engineering rules: skills/hi/coding-rules.md");
+  log("  Skill-local documents: conditional guides and templates; lifecycle rules live in target entry");
   log("  Excluded from runtime: docs/, archive/, references/");
   log("  Action: validate manifests, register local marketplace, install plugin");
 
@@ -731,6 +732,7 @@ function installMoss() {
         fs.copyFileSync(srcPath, destPath);
       }
     }
+    rewriteSkillLinks(targetDir, mossSkillNames);
     log(`  ✅ hicode-${skill}`);
   }
 
