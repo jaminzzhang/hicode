@@ -65,3 +65,16 @@ test('quotes and backslashes in source round-trip; unrelated files survive', (t)
   assert.ok(JSON.parse(text.split('\n').find((l)=>l.startsWith('developer_instructions = ')).slice(25)).includes('"quoted" 与 \\path'));
   assert.equal(fs.readFileSync(path.join(f.outputDir,'custom.toml'),'utf8'),'keep');
 });
+test('relative-to mode writes portable POSIX paths and rejects outside skills directories', (t) => {
+  const f = fixture(t);
+  const project = path.join(f.dir, 'project');
+  const skillsDir = path.join(project, 'plugins/hicode/skills');
+  const outputDir = path.join(project, '.codex/agents');
+  fs.cpSync(path.join(root, 'skills'), skillsDir, { recursive: true });
+  exportAgents({ root, outputDir, skillsDir, relativeTo: project });
+  const text = fs.readFileSync(path.join(outputDir, 'hicode-code-reviewer.toml'), 'utf8');
+  const instruction = JSON.parse(text.split('\n').find((l) => l.startsWith('developer_instructions = ')).slice(25));
+  assert.ok(instruction.includes('plugins/hicode/skills/review/SKILL.md'));
+  assert.ok(!instruction.includes(project));
+  assert.throws(() => exportAgents({ root, outputDir: path.join(f.dir, 'bad-out'), skillsDir: f.skillsDir, relativeTo: project }), /inside --relative-to/i);
+});

@@ -8,6 +8,7 @@ const {
   TARGET_COUNTS,
   computeDatasetStats,
   normalizeExistingItem,
+  prKeyFor,
   toItem,
   validComment,
 } = require("./review-dataset2-transform.js");
@@ -49,23 +50,52 @@ function fetchCandidates() {
   return candidates;
 }
 
+function resplitByPrGroup(items, targetCounts = TARGET_COUNTS) {
+  const groups = new Map();
+  for (const item of items) {
+    const key = prKeyFor(item) || `unknown:${item.id}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  // Sort groups deterministically: larger groups first, then lexicographical PR key
+  const orderedGroups = [...groups.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  const buckets = Object.fromEntries(SPLITS.map((split) => [split, []]));
+  for (const [, groupItems] of orderedGroups) {
+    // Assign whole PR group to the split with the largest remaining quota ratio
+    let chosen = SPLITS[0];
+    let bestScore = -Infinity;
+    for (const split of SPLITS) {
+      const target = targetCounts[split] || 1;
+      const remaining = target - buckets[split].length;
+      const score = remaining / target;
+      if (score > bestScore) {
+        bestScore = score;
+        chosen = split;
+      }
+    }
+    buckets[chosen].push(...groupItems);
+  }
+  const result = [];
+  for (const split of SPLITS) {
+    buckets[split].forEach((entry, idx) => {
+      result.push({
+        ...entry,
+        id: `review2-${split}-${String(idx + 1).padStart(3, "0")}`,
+        split,
+      });
+    });
+  }
+  return result;
+}
+
 function splitCandidates(candidates, retrievedAt = RETRIEVED_AT) {
   const total = Object.values(TARGET_COUNTS).reduce((sum, count) => sum + count, 0);
   if (candidates.length < total) {
     throw new Error(`Need ${total} candidates, got ${candidates.length}`);
   }
   const selected = candidates.slice(0, total);
-  const items = [];
-  let cursor = 0;
-  for (const split of SPLITS) {
-    const count = TARGET_COUNTS[split];
-    for (let offset = 0; offset < count; offset += 1) {
-      const entry = selected[cursor];
-      items.push(toItem(entry.comment, entry.repoInfo, offset, split, retrievedAt));
-      cursor += 1;
-    }
-  }
-  return items;
+  const rawItems = selected.map((entry, idx) => toItem(entry.comment, entry.repoInfo, idx, "train", retrievedAt));
+  return resplitByPrGroup(rawItems, TARGET_COUNTS);
 }
 
 function buildManifest(items, existingManifest = {}) {
@@ -108,18 +138,21 @@ function writeOutputs(items, { outputRoot = OUTPUT_ROOT, existingManifest = {} }
   return manifest;
 }
 
-function normalizeExistingOutputs(outputRoot = OUTPUT_ROOT) {
+function normalizeExistingOutputs(outputRoot = OUTPUT_ROOT, { resplit = false } = {}) {
   const jsonlPath = path.join(outputRoot, "items.jsonl");
   const manifestPath = path.join(outputRoot, "source-manifest.json");
   const existingManifest = fs.existsSync(manifestPath)
     ? JSON.parse(fs.readFileSync(manifestPath, "utf8"))
     : {};
-  const items = fs
+  let items = fs
     .readFileSync(jsonlPath, "utf8")
     .trim()
     .split(/\n/)
     .filter(Boolean)
     .map((line) => normalizeExistingItem(JSON.parse(line)));
+  if (resplit) {
+    items = resplitByPrGroup(items, TARGET_COUNTS);
+  }
   const manifest = writeOutputs(items, { outputRoot, existingManifest });
   process.stdout.write(
     `${JSON.stringify(
@@ -140,7 +173,7 @@ function normalizeExistingOutputs(outputRoot = OUTPUT_ROOT) {
 
 function main() {
   if (process.argv.includes("--normalize-existing")) {
-    normalizeExistingOutputs();
+    normalizeExistingOutputs(OUTPUT_ROOT, { resplit: process.argv.includes("--resplit-by-pr") });
     return;
   }
   const candidates = fetchCandidates();
@@ -166,4 +199,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { buildManifest, normalizeExistingOutputs, splitCandidates, writeOutputs };
+module.exports = { buildManifest, normalizeExistingOutputs, resplitByPrGroup, splitCandidates, writeOutputs };

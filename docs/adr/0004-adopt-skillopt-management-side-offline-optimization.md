@@ -2,7 +2,7 @@
 
 ## Status
 
-Partially superseded — SkillOpt 仅作管理侧离线评估优化、不进入运行/安装资产及候选必须人工审查采纳的边界继续有效；文中“以规则评分为 validation-gate 基础、LLM 复核可选”及首版直接自动训练口径已由评估器 v2（确定性契约检查 + 绑定哈希的独立语义复核；未复核无正奖励，实训入口暂返退出码 2）与 Astra 行为评测接续替代，详见 [EVALUATOR_SPEC.md](../../skill-opt/docs/EVALUATOR_SPEC.md) 与 [ASTRA_BEHAVIOR_EVAL.md](../../skill-opt/docs/ASTRA_BEHAVIOR_EVAL.md)。下文保留原始决策正文。
+Superseded in part by [ADR 0007](./0007-adopt-agentic-eval-driven-loop.md) — 管理侧离线评估隔离边界（不进入运行/安装资产）、仅使用人工构造脱敏样例、严禁自动覆盖运行资产及候选必须人工审查采纳的原则继续有效；原有基于 `skillopt==0.1.0` 的单轮 Python 训练链、适配器与依赖已于 2026-11-27 按用户确认清除，由 ADR 0007 定义的纯 Node.js Agentic Eval-Driven Loop 接续替代。下文保留原始决策正文。
 
 ## Context
 

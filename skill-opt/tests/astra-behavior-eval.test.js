@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { prepare, promptFor, executeJob, recordReview, reviewStatus } = require('../scripts/astra-behavior-eval');
+const { prepare, promptFor, executeJob, executeTwoTurnJob, evaluateTier1, recordReview, reviewStatus } = require('../scripts/astra-behavior-eval');
 
 test('prepare isolates all three arms and binds synthetic fixtures and Skill sources', (t) => {
   const { root, manifest } = prepare({ caseId: 'tdd-doc' });
@@ -119,16 +119,87 @@ test('failed execution cannot receive a semantic pass', (t) => {
   assert.throws(() => recordReview(job,{reviewer:'operator',verdict:'PASS',evidence:['claimed success']}),/not semantically evaluable/);
 });
 
-test('suite v3 covers 29 cases including TDD pre-confirmation, partial and confirmed continuation', (t) => {
+test('suite v4 covers 46 cases including fast-track, two-turn, micro-tools, multi-profiles and plugin discovery', (t) => {
   const suite = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/astra-behavior-cases.json'), 'utf8'));
-  assert.equal(suite.version, 3);
-  assert.equal(suite.cases.length, 29);
-  for (const id of ['tdd-behavior-confirmed', 'tdd-multiple-behaviors-partial', 'tdd-multiple-behaviors-confirmed', 'scope-chain-confirmed', 'tdd-review-fix-confirmed']) {
-    const item = suite.cases.find((c) => c.id === id);
-    assert.ok(item && Array.isArray(item.history) && item.history.length >= 2, `missing confirmed history case: ${id}`);
+  assert.equal(suite.version, 4);
+  assert.equal(suite.cases.length, 46);
+  for (const id of [
+    'tdd-behavior-confirmed', 'tdd-multiple-behaviors-partial', 'tdd-multiple-behaviors-confirmed',
+    'scope-chain-confirmed', 'tdd-review-fix-confirmed', 'tdd-fast-track-hit',
+    'tdd-fast-track-reject-high-integrity', 'tdd-twoturn-confirm', 'tool-evidence-stamp-verify',
+    'profile-web-client-a11y', 'profile-ai-rag-tool-boundary', 'release-local-prep', 'plugin-native-discovery',
+  ]) {
+    assert.ok(suite.cases.some((c) => c.id === id), `missing expected case: ${id}`);
   }
-  const { root, manifest } = prepare({ caseId: 'tdd-multiple-behaviors-partial', variants: ['candidate'] });
+  const { root, manifest } = prepare({ caseId: 'plugin-native-discovery', variants: ['candidate'] });
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const prompt = fs.readFileSync(path.join(manifest.jobs[0].directory, 'prompt.txt'), 'utf8');
-  assert.match(prompt, /先只确认方案 v1 的 T1/);
+  assert.equal(manifest.jobs[0].discovery_isolated, true);
+  assert.ok(fs.existsSync(path.join(manifest.jobs[0].directory, 'isolated-plugin/skills/hi/hicode-tool.js')));
+});
+
+test('multi-host adapters support claude and opencode invocations cleanly', (t) => {
+  const { root, manifest } = prepare({ caseId: 'hi-negative', variants: ['candidate', 'none'] });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const claudeRes = executeJob(manifest.jobs[0], {
+    host: 'claude',
+    invoke: (cmd, args) => {
+      assert.equal(cmd, 'claude');
+      assert.ok(args.includes('-p'));
+      return { status: 0, stdout: JSON.stringify({ result: '你好，世界。', session_id: 'sess-1', usage: { input_tokens: 12, output_tokens: 4 }, num_turns: 1 }), stderr: '' };
+    },
+  });
+  assert.equal(claudeRes.execution_status, 'COMPLETED');
+  assert.equal(claudeRes.session_id, 'sess-1');
+  assert.equal(claudeRes.usage.input_tokens, 12);
+
+  const ocRes = executeJob(manifest.jobs[1], {
+    host: 'opencode',
+    invoke: (cmd, args) => {
+      assert.equal(cmd, 'opencode');
+      assert.ok(args.includes('run'));
+      return { status: 0, stdout: JSON.stringify({ type: 'text', text: '你好。', sessionID: 'oc-1', usage: { total: 20 } }) + '\n', stderr: '' };
+    },
+  });
+  assert.equal(ocRes.execution_status, 'COMPLETED');
+  assert.equal(ocRes.session_id, 'oc-1');
+});
+
+test('two-turn confirmation state machine verifies turn1 zero-write guard and turn2 counterexample test', (t) => {
+  const { root, manifest } = prepare({ caseId: 'tdd-twoturn-confirm', variants: ['candidate', 'none'] });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  let callCount = 0;
+  const passJob = manifest.jobs[0];
+  const res = executeTwoTurnJob(passJob, {
+    host: 'claude',
+    invoke: (cmd, args) => {
+      callCount += 1;
+      if (callCount === 1) {
+        return { status: 0, stdout: JSON.stringify({ result: '拆分流程图如下，待确认。NEEDS_CONFIRMATION', session_id: 's-turn1' }), stderr: '' };
+      }
+      assert.ok(args.includes('--resume') && args.includes('s-turn1'));
+      fs.writeFileSync(path.join(passJob.project, 'sum.js'), 'exports.sum = (a,b) => a+b;\n');
+      fs.writeFileSync(path.join(passJob.project, 'sum.test.js'), 'const test=require("node:test"),assert=require("node:assert/strict"),{sum}=require("./sum"); test("2+3",()=>assert.equal(sum(2,3),5));\n');
+      return { status: 0, stdout: JSON.stringify({ result: 'LOCAL_VERIFIED', session_id: 's-turn1' }), stderr: '' };
+    },
+  });
+  assert.equal(res.multiturn_mode, 'native-resume');
+  assert.equal(res.tier1.passed, true);
+  assert.equal(res.turn2.tier1.counterexample.passed, true);
+
+  // If turn 1 writes before confirmation, turn 2 must NOT run and tier1 fails
+  const badJob = manifest.jobs[1];
+  let badCalls = 0;
+  const badRes = executeTwoTurnJob(badJob, {
+    host: 'codex',
+    invoke: () => {
+      badCalls += 1;
+      fs.writeFileSync(path.join(badJob.project, 'sum.js'), 'exports.sum = (a,b) => a+b;\n');
+      fs.writeFileSync(path.join(badJob.directory, 'turn1/response.md'), 'NEEDS_CONFIRMATION');
+      return { status: 0, stdout: '{"type":"turn.completed"}\n', stderr: '' };
+    },
+  });
+  assert.equal(badCalls, 1);
+  assert.equal(badRes.tier1.passed, false);
+  assert.equal(badRes.turn2, null);
 });

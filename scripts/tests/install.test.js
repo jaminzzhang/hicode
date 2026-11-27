@@ -24,6 +24,11 @@ function assertSharedRulesReachable(directory, prefix = '') {
   assert.deepEqual(checkSkillResources(directory).errors, []);
   const shared = path.join(directory, `${prefix}hi/coding-rules.md`);
   assert.equal(fs.readFileSync(shared, 'utf8'), fs.readFileSync(path.join(root, 'skills/hi/coding-rules.md'), 'utf8'));
+  const bundledTool = path.join(directory, `${prefix}hi/hicode-tool.js`);
+  assert.ok(fs.statSync(bundledTool).isFile(), 'bundled hicode-tool.js must exist');
+  const helpRun = spawnSync(process.execPath, [bundledTool, '--help'], { encoding: 'utf8' });
+  assert.equal(helpRun.status, 0, helpRun.stderr);
+  assert.match(helpRun.stdout, /hicode-tool:/);
   for (const skill of skills) {
     const entry = path.join(directory, `${prefix}${skill}/SKILL.md`);
     const links = [...fs.readFileSync(entry, 'utf8').matchAll(/\]\(([^)]*coding-rules\.md)\)/g)];
@@ -89,12 +94,37 @@ test('relative OpenCode paths resolve from caller and repeated uninstall preserv
   assertInstalledRoleReferences(path.join(dest, 'skills'), 'hicode-', name => path.join(dest, 'agents', name + '.md'));
   const reviewer = fs.readFileSync(path.join(dest, 'agents/hicode-code-reviewer.md'), 'utf8');
   assert.ok(reviewer.includes(path.join(dest, 'skills/hicode-review/SKILL.md')));
+  assert.match(reviewer, /^permission:\n  edit: deny\n  write: deny\n  bash: ask$/m);
+  const coder = fs.readFileSync(path.join(dest, 'agents/hicode-coding-assistant.md'), 'utf8');
+  assert.doesNotMatch(coder, /^permission:/m);
+  assert.ok(fs.readFileSync(path.join(dest, 'skills/hicode-hi/SKILL.md'), 'utf8').includes('`hicode-tdd`'));
+  assert.ok(!fs.readFileSync(path.join(dest, 'skills/hicode-hi/SKILL.md'), 'utf8').includes('`hicode:tdd`'));
+  assert.ok(fs.readFileSync(path.join(dest, 'skills/hicode-init/project-rules.md'), 'utf8').includes('hicode-hi/coding-rules.md'));
+  assert.ok(fs.readFileSync(path.join(dest, 'skills/hicode-init/hicode-entry-section.md'), 'utf8').includes('<!-- hicode:entry version='));
   assert.ok(fs.readFileSync(path.join(dest, 'agents/hicode-tdd-guide.md'), 'utf8').includes('`hicode-coding-assistant`'));
   assert.ok(!fs.existsSync(path.join(dest, 'skills/hicode-init/.DS_Store')));
   assert.ok(!fs.existsSync(path.join(dest, 'docs')));
   ok(f.run([...args, '--uninstall'])); ok(f.run([...args, '--uninstall']));
   assert.deepEqual(fs.readdirSync(path.join(dest, 'agents')), ['custom.md']);
   assert.deepEqual(fs.readdirSync(path.join(dest, 'skills')), []);
+});
+test('OpenCode project scope uses portable relative skill paths and read-only subagent permissions', t => {
+  const f = fixture(t);
+  const project = path.join(f.dir, 'repo-origin');
+  fs.mkdirSync(project, { recursive: true });
+  ok(f.run(['--opencode', '--opencode-scope', 'project', '--opencode-project-dir', project, '--yes']));
+  const relocated = path.join(f.dir, 'repo-relocated');
+  fs.cpSync(project, relocated, { recursive: true });
+  fs.rmSync(project, { recursive: true, force: true });
+  for (const agent of agents) {
+    const text = fs.readFileSync(path.join(relocated, '.opencode/agents', `hicode-${agent}.md`), 'utf8');
+    assert.ok(!text.includes(project), `${agent} must not embed machine-local absolute paths`);
+    const refs = [...text.matchAll(/\.opencode\/skills\/hicode-[a-z]+\/SKILL\.md/g)];
+    assert.ok(refs.length >= 1, `${agent} must reference portable .opencode relative skill path`);
+    for (const [rel] of refs) assert.ok(fs.statSync(path.join(relocated, rel)).isFile());
+    if (agent === 'coding-assistant') assert.doesNotMatch(text, /^permission:/m);
+    else assert.match(text, /^permission:\n  edit: deny\n  write: deny\n  bash: ask$/m);
+  }
 });
 test('Codex custom bundle path, update, and uninstall preserve other marketplace entries', t => {
   const f = fixture(t);
@@ -215,6 +245,8 @@ test('Moss custom agent installs for real, fixes links, and preserves unrelated 
   assertInstalledRoleReferences(learned, 'hicode-agent-', name => path.join(learned, name, 'SKILL.md'));
   assert.ok(!fs.existsSync(path.join(learned, 'hicode-init/.DS_Store')));
   assert.ok(fs.readFileSync(path.join(learned, 'hicode-agent-code-reviewer/SKILL.md'), 'utf8').includes('../hicode-review/SKILL.md'));
+  assert.ok(fs.readFileSync(path.join(learned, 'hicode-hi/SKILL.md'), 'utf8').includes('`hicode-review`'));
+  assert.ok(fs.readFileSync(path.join(learned, 'hicode-init/project-rules.md'), 'utf8').includes('hicode-hi/coding-rules.md'));
   assert.ok(fs.readFileSync(path.join(learned, 'hicode-agent-tdd-guide/SKILL.md'), 'utf8').includes('`hicode-agent-coding-assistant`'));
   write(path.join(learned, 'custom/SKILL.md'), 'keep');
   ok(f.run([...args, '--uninstall'])); ok(f.run([...args, '--uninstall']));

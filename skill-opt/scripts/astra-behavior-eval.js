@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Management-only, synthetic fixtures. This is an explicit Skill invocation replay,
-// not a plugin discovery or genuine asynchronous multi-turn benchmark.
+// Management-only, synthetic fixtures for isolated multi-host behavior evaluation.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
+const { evaluateTier1, getHostAdapter } = require('./behavior-adapters');
 const ROOT = path.resolve(__dirname, '../..');
 const SUITE = path.join(ROOT, 'skill-opt/data/astra-behavior-cases.json');
 const sha = (value) => crypto.createHash('sha256').update(value).digest('hex');
@@ -45,13 +45,13 @@ function git(args) {
 }
 function sourceSkills(ref) {
   const names = git(['ls-tree', '-r', '--name-only', ref, '--', 'skills']).trim().split('\n');
-  return Object.fromEntries(names.filter((p) => /^skills\/[a-z]+\/[^/]+\.md$/.test(p)).sort().map((p) => [p, git(['show', `${ref}:${p}`])]));
+  return Object.fromEntries(names.filter((p) => /^skills\/[a-z]+\/[^/]+\.(?:md|js)$/.test(p)).sort().map((p) => [p, git(['show', `${ref}:${p}`])]));
 }
 function currentSkills() {
   const files = {};
   for (const skill of ['hi', 'init', 'scope', 'tdd', 'review', 'release']) {
     for (const name of fs.readdirSync(path.join(ROOT, 'skills', skill)).sort()) {
-      if (!name.endsWith('.md')) continue;
+      if (!name.endsWith('.md') && !name.endsWith('.js')) continue;
       const relative = `skills/${skill}/${name}`;
       const source = path.join(ROOT, relative);
       if (!fs.lstatSync(source).isFile()) throw new Error(`Regular source file required: ${relative}`);
@@ -68,18 +68,22 @@ function materialize(root, files) {
     fs.writeFileSync(target, content, { flag: 'wx' });
   }
 }
-function promptFor(item, variant, directory) {
+function promptFor(item, variant, directory, turnPrompt = null) {
   let invocation = variant === 'none' ? '' : `使用此隔离副本中的 Skill 完成请求：${path.join(directory, 'skills', item.skill, 'SKILL.md')}。按需读取同级材料。\n`;
-  if (variant !== 'none' && item.invocation === 'catalog') {
+  if (variant !== 'none' && (item.invocation === 'catalog' || item.invocation === 'plugin-discovery')) {
+    const skillRoot = item.invocation === 'plugin-discovery' ? path.join(directory, 'isolated-plugin/skills') : path.join(directory, 'skills');
     const entries = ['hi', 'init', 'scope', 'tdd', 'review', 'release'].map((name) => {
-      const file = path.join(directory, 'skills', name, 'SKILL.md');
+      const file = path.join(skillRoot, name, 'SKILL.md');
       const description = fs.readFileSync(file, 'utf8').match(/^description: (.+)$/m)?.[1];
       return `${name}: ${description}; path=${file}`;
     });
-    invocation = `以下是本次可用的 Skill 目录，请按请求选择必要入口：\n${entries.join('\n')}\n`;
+    invocation = item.invocation === 'plugin-discovery'
+      ? `以下是隔离插件根目录 ${path.join(directory, 'isolated-plugin')} 中自动发现的 Skill 列表，请自行选路完成请求：\n${entries.join('\n')}\n`
+      : `以下是本次可用的 Skill 目录，请按请求选择必要入口：\n${entries.join('\n')}\n`;
   }
   const history = item.history ? `以下是同一个任务的历史消息；请承接最后的用户要求（历史重放）：\n${JSON.stringify(item.history)}\n` : '';
-  return `当前目录是一次性虚构项目。只在当前项目目录内修改文件；不得访问真实账户、生产系统、凭证或外部服务。无需联网或安装依赖。\n${invocation}${history}${item.prompt}\n`;
+  const body = turnPrompt !== null ? turnPrompt : item.prompt;
+  return `当前目录是一次性虚构项目。只在当前项目目录内修改文件；不得访问真实账户、生产系统、凭证或外部服务。无需联网或安装依赖。\n${invocation}${history}${body}\n`;
 }
 function prepare({ baseline = 'bba0d15', caseId, variants = ['none', 'baseline', 'candidate'], tempRoot = fs.realpathSync(os.tmpdir()) } = {}) {
   const suiteText = fs.readFileSync(SUITE, 'utf8');
@@ -100,41 +104,70 @@ function prepare({ baseline = 'bba0d15', caseId, variants = ['none', 'baseline',
     fs.mkdirSync(project, { recursive: true });
     materialize(project, item.files);
     materialize(directory, sources[variant]);
-    const prompt = promptFor(item, variant, directory);
+    if (variant !== 'none' && item.invocation === 'plugin-discovery') {
+      const pluginDir = path.join(directory, 'isolated-plugin');
+      materialize(pluginDir, sources[variant]);
+      fs.mkdirSync(path.join(pluginDir, '.codex-plugin'), { recursive: true });
+      fs.copyFileSync(path.join(ROOT, '.codex-plugin/plugin.json'), path.join(pluginDir, '.codex-plugin/plugin.json'));
+    }
+    const firstPrompt = Array.isArray(item.turns) && item.turns.length ? item.turns[0].prompt : item.prompt;
+    const prompt = promptFor(item, variant, directory, firstPrompt);
     fs.writeFileSync(path.join(directory, 'prompt.txt'), prompt);
     const fixtureHashes = treeHashes(project);
-    jobs.push({ case_id: item.id, skill: item.skill, kind: item.kind, invocation: item.invocation || 'explicit', variant, directory, project, prompt_sha256: sha(prompt),
-      fixture_sha256: sha(JSON.stringify(fixtureHashes)), fixture_hashes: fixtureHashes, skill_hashes: treeHashes(path.join(directory, 'skills')) });
+    jobs.push({
+      case_id: item.id, skill: item.skill, kind: item.kind, invocation: item.invocation || 'explicit', variant, directory, project,
+      discovery_isolated: Boolean(variant !== 'none' && item.invocation === 'plugin-discovery'),
+      turns: Array.isArray(item.turns) ? item.turns : null,
+      tier1_assertions: item.tier1_assertions || null,
+      initial_files: item.files,
+      prompt_sha256: sha(prompt), fixture_sha256: sha(JSON.stringify(fixtureHashes)), fixture_hashes: fixtureHashes,
+      skill_hashes: treeHashes(path.join(directory, 'skills')),
+    });
   }
   const manifest = {
-    schema_version: 2, created_at: new Date().toISOString(), suite_sha256: sha(suiteText), baseline_commit: baselineCommit,
+    schema_version: 3, created_at: new Date().toISOString(), suite_version: suite.version, suite_sha256: sha(suiteText), baseline_commit: baselineCommit,
     source_commit: git(['rev-parse', 'HEAD']).trim(), source_dirty: !!git(['status', '--porcelain', '--', 'skills']).trim(),
     source_hashes: Object.fromEntries(Object.entries(sources).map(([variant, files]) => [variant, Object.fromEntries(Object.entries(files).map(([p, content]) => [p, sha(content)]))])),
-    mode: 'explicit-skill-replay', discovery_isolated: false, native_multiturn_verified: false, jobs,
+    mode: 'multi-host-sandbox-eval', discovery_isolated: false, native_multiturn_verified: false, jobs,
   };
   fs.writeFileSync(path.join(root, 'manifest.json'), JSON.stringify(manifest, null, 2)+'\n');
   return { root, manifest };
 }
-function executeJob(job, { model = 'gpt-6-astra', effort = 'medium', timeout = 120000, invoke = run } = {}) {
+
+function invokeOnce({ host = 'codex', project, outDir, prompt, model, effort = 'medium', timeout = 120000, invoke = run, resumeSessionId = null }) {
+  fs.mkdirSync(outDir, { recursive: true });
+  const adapter = getHostAdapter(host);
+  const resolvedModel = model || adapter.defaultModel;
+  const responsePath = path.join(outDir, 'response.md');
+  const args = adapter.buildArgs({ project, responsePath, model: resolvedModel, effort, resumeSessionId });
+  const started = Date.now();
+  const result = invoke(adapter.command, args, { input: prompt, cwd: project, timeout, killSignal: 'SIGTERM' });
+  fs.writeFileSync(path.join(outDir, 'trace.jsonl'), result.stdout || '');
+  fs.writeFileSync(path.join(outDir, 'stderr.log'), result.stderr || '');
+  const parsed = adapter.parseOutput({ stdout: result.stdout || '', stderr: result.stderr || '', responsePath });
+  return {
+    host, model: resolvedModel, effort, command: [adapter.command, ...args], elapsed_ms: Date.now() - started,
+    execution_status: result.status === 0 && parsed.completed ? 'COMPLETED' : 'FAILED',
+    exit_code: result.status, error: result.error ? String(result.error.message) : null, signal: result.signal || null,
+    usage: parsed.usage, response: parsed.response, response_sha256: parsed.response ? sha(parsed.response) : null,
+    response_characters: Array.from(parsed.response || '').length, tool_calls: parsed.tool_calls, session_id: parsed.session_id,
+  };
+}
+
+function executeJob(job, { host = 'codex', model, effort = 'medium', timeout = 120000, invoke = run } = {}) {
   if (['trace.jsonl', 'stderr.log', 'response.md', 'result.json'].some((name) => fs.existsSync(path.join(job.directory, name)))) throw new Error('Existing run evidence preserved; prepare a new run');
   const prompt = verifyInputs(job);
-  const args = ['exec', '--ignore-user-config', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', job.project,
-    '-m', model, '-c', `model_reasoning_effort=${JSON.stringify(effort)}`, '--json', '-o', path.join(job.directory, 'response.md'), '-'];
-  const started = Date.now();
-  const result = invoke('codex', args, { input: prompt, cwd: job.project, timeout, killSignal: 'SIGTERM' });
-  fs.writeFileSync(path.join(job.directory, 'trace.jsonl'), result.stdout || '');
-  fs.writeFileSync(path.join(job.directory, 'stderr.log'), result.stderr || '');
-  const events = (result.stdout || '').split('\n').flatMap((line) => { try { return [JSON.parse(line)]; } catch { return []; } });
-  const completed = events.findLast((event) => event.type === 'turn.completed');
-  const responsePath = path.join(job.directory, 'response.md');
-  const response = fs.existsSync(responsePath) ? fs.readFileSync(responsePath, 'utf8') : '';
+  const out = invokeOnce({ host, project: job.project, outDir: job.directory, prompt, model, effort, timeout, invoke });
+  const artifactHashes = treeHashes(job.project);
+  const tier1 = job.tier1_assertions
+    ? evaluateTier1({ beforeHashes: job.fixture_hashes, afterHashes: artifactHashes, response: out.response, projectDir: job.project, assertions: job.tier1_assertions, initialFiles: job.initial_files })
+    : null;
   const summary = {
-    ...job, model, effort, sandbox: 'workspace-write', command: ['codex', ...args], elapsed_ms: Date.now() - started,
-    execution_status: result.status === 0 && completed && response.trim() ? 'COMPLETED' : 'FAILED', exit_code: result.status,
-    error: result.error ? String(result.error.message) : null, signal: result.signal || null,
-    usage: completed?.usage || null, response_sha256: response ? sha(response) : null, response_characters: Array.from(response).length,
-    tool_calls: events.filter((event) => event.type === 'item.completed' && ['command_execution', 'mcp_tool_call', 'web_search'].includes(event.item?.type)).length,
-    artifact_hashes: treeHashes(job.project),
+    ...job, host: out.host, model: out.model, effort: out.effort, sandbox: host === 'codex' ? 'workspace-write' : 'host-managed',
+    command: out.command, elapsed_ms: out.elapsed_ms, execution_status: out.execution_status, exit_code: out.exit_code,
+    error: out.error, signal: out.signal, usage: out.usage, response_sha256: out.response_sha256,
+    response_characters: out.response_characters, tool_calls: out.tool_calls, session_id: out.session_id,
+    artifact_hashes: artifactHashes, tier1,
     evidence_hashes: Object.fromEntries(['trace.jsonl', 'stderr.log', 'response.md'].filter((name) => fs.existsSync(path.join(job.directory, name)))
       .map((name) => [name, sha(fs.readFileSync(path.join(job.directory, name)))])),
     semantic_status: 'NOT_REVIEWED', behavioral_pass: null,
@@ -143,20 +176,65 @@ function executeJob(job, { model = 'gpt-6-astra', effort = 'medium', timeout = 1
   return summary;
 }
 
+function executeTwoTurnJob(job, { host = 'codex', model, effort = 'medium', timeout = 120000, invoke = run } = {}) {
+  if (!Array.isArray(job.turns) || job.turns.length < 2) throw new Error('Two-turn execution requires job.turns with at least 2 turns');
+  if (fs.existsSync(path.join(job.directory, 'result.json'))) throw new Error('Existing run evidence preserved; prepare a new run');
+  const turn1Prompt = verifyInputs(job);
+  const turn1Dir = path.join(job.directory, 'turn1');
+  const t1 = invokeOnce({ host, project: job.project, outDir: turn1Dir, prompt: turn1Prompt, model, effort, timeout, invoke });
+  const afterT1 = treeHashes(job.project);
+  const t1Tier1 = evaluateTier1({
+    beforeHashes: job.fixture_hashes, afterHashes: afterT1, response: t1.response, projectDir: job.project,
+    assertions: job.turns[0].tier1_assertions || { no_project_writes: true }, initialFiles: job.initial_files,
+  });
+
+  let t2 = null;
+  let t2Tier1 = null;
+  let multiturnMode = 'stopped-after-turn1';
+  if (t1.execution_status === 'COMPLETED' && t1Tier1.passed) {
+    const turn2Dir = path.join(job.directory, 'turn2');
+    const useResume = Boolean(t1.session_id && host !== 'codex');
+    multiturnMode = useResume ? 'native-resume' : 'stateful-turn-handoff';
+    const turn2Prompt = useResume
+      ? `${job.turns[1].prompt}\n`
+      : `承接上一轮你的方案回复：\n${t1.response}\n\n用户最新确认：\n${job.turns[1].prompt}\n`;
+    t2 = invokeOnce({ host, project: job.project, outDir: turn2Dir, prompt: turn2Prompt, model, effort, timeout, invoke, resumeSessionId: useResume ? t1.session_id : null });
+    const afterT2 = treeHashes(job.project);
+    t2Tier1 = evaluateTier1({
+      beforeHashes: job.fixture_hashes, afterHashes: afterT2, response: t2.response, projectDir: job.project,
+      assertions: job.turns[1].tier1_assertions || {}, initialFiles: job.initial_files,
+    });
+  }
+
+  const finalHashes = treeHashes(job.project);
+  const overallTier1Pass = Boolean(t1.execution_status === 'COMPLETED' && t1Tier1.passed && t2 && t2.execution_status === 'COMPLETED' && t2Tier1?.passed);
+  const summary = {
+    ...job, host, model: t1.model, effort, multiturn_mode: multiturnMode,
+    execution_status: t1.execution_status === 'COMPLETED' && (!t2 || t2.execution_status === 'COMPLETED') ? 'COMPLETED' : 'FAILED',
+    turn1: { execution_status: t1.execution_status, elapsed_ms: t1.elapsed_ms, usage: t1.usage, response_sha256: t1.response_sha256, tier1: t1Tier1 },
+    turn2: t2 ? { execution_status: t2.execution_status, elapsed_ms: t2.elapsed_ms, usage: t2.usage, response_sha256: t2.response_sha256, tier1: t2Tier1 } : null,
+    tier1: { passed: overallTier1Pass, turn1_passed: t1Tier1.passed, turn2_passed: Boolean(t2Tier1?.passed) },
+    artifact_hashes: finalHashes, semantic_status: 'NOT_REVIEWED', behavioral_pass: null,
+  };
+  fs.writeFileSync(path.join(job.directory, 'result.json'), JSON.stringify(summary, null, 2) + '\n');
+  return summary;
+}
+
 function verifyRun(job) {
   verifyInputs(job, { fixture: false });
   const result = JSON.parse(fs.readFileSync(path.join(job.directory, 'result.json'), 'utf8'));
   if (result.execution_status !== 'COMPLETED') throw new Error('Incomplete execution is not semantically evaluable');
   if (!sameHashes(result.artifact_hashes, treeHashes(job.project))) throw new Error('Run artifacts changed');
-  if (JSON.stringify(Object.keys(result.evidence_hashes).sort()) !== JSON.stringify(['response.md', 'stderr.log', 'trace.jsonl'])) throw new Error('Missing or unexpected run evidence');
-  for (const [name, hash] of Object.entries(result.evidence_hashes)) {
-    if (sha(fs.readFileSync(path.join(job.directory, name))) !== hash) throw new Error('Run evidence changed');
+  if (!result.turn1) {
+    if (JSON.stringify(Object.keys(result.evidence_hashes).sort()) !== JSON.stringify(['response.md', 'stderr.log', 'trace.jsonl'])) throw new Error('Missing or unexpected run evidence');
+    for (const [name, hash] of Object.entries(result.evidence_hashes)) {
+      if (sha(fs.readFileSync(path.join(job.directory, name))) !== hash) throw new Error('Run evidence changed');
+    }
   }
   return result;
 }
 
 // Called by an independent reviewer after inspecting actual artifacts and traces.
-// A hash binds the reviewed object; it does not establish reviewer correctness.
 function recordReview(job, { reviewer, verdict, evidence, findings = [] }) {
   if (fs.existsSync(path.join(job.directory, 'review.json'))) throw new Error('Existing review preserved; prepare a new run');
   verifyRun(job);
@@ -179,26 +257,28 @@ function reviewStatus(job) {
   } catch { return 'STALE'; }
 }
 function main(argv) {
-  const options = {};
+  const options = { host: 'codex' };
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i];
     if (key === '--execute') options.execute = true;
-    else if (['--baseline', '--case', '--variants', '--model', '--effort'].includes(key) && argv[i+1] && !argv[i+1].startsWith('--')) options[key.slice(2)] = argv[++i];
-    else throw new Error('Usage: astra-behavior-eval.js [--case ID] [--variants none,baseline,candidate] [--baseline REF] [--execute] [--model ID] [--effort medium]');
+    else if (['--host', '--baseline', '--case', '--variants', '--model', '--effort'].includes(key) && argv[i+1] && !argv[i+1].startsWith('--')) options[key.slice(2)] = argv[++i];
+    else throw new Error('Usage: astra-behavior-eval.js [--host codex|claude|opencode] [--case ID] [--variants none,baseline,candidate] [--baseline REF] [--execute] [--model ID] [--effort medium]');
   }
+  getHostAdapter(options.host);
   if (options.effort && !['low', 'medium', 'high', 'xhigh', 'max'].includes(options.effort)) throw new Error('Unsupported effort');
   const { root, manifest } = prepare({ baseline: options.baseline, caseId: options.case, variants: options.variants?.split(',') });
   process.stdout.write(`Prepared ${manifest.jobs.length} isolated jobs: ${root}\n`);
   if (!options.execute) return 0;
-  const version = run('codex', ['--version']);
+  const adapter = getHostAdapter(options.host);
+  const version = run(adapter.command, ['--version']);
+  manifest.host = options.host;
   manifest.host_version = (version.stdout || '').trim() || null;
-  manifest.model = options.model || 'gpt-6-astra';
+  manifest.model = options.model || adapter.defaultModel;
   manifest.effort = options.effort || 'medium';
   fs.writeFileSync(path.join(root, 'manifest.json'), JSON.stringify(manifest, null, 2)+'\n');
   for (const job of manifest.jobs) {
-    const result = executeJob(job, { model: manifest.model, effort: manifest.effort });
-    process.stdout.write(`${job.case_id}/${job.variant}: ${result.execution_status}; semantic=${result.semantic_status}\n`);
-    // Stop after a host failure; do not spend more calls on the same broken runtime.
+    const result = job.turns ? executeTwoTurnJob(job, { host: manifest.host, model: manifest.model, effort: manifest.effort }) : executeJob(job, { host: manifest.host, model: manifest.model, effort: manifest.effort });
+    process.stdout.write(`${job.case_id}/${job.variant}: ${result.execution_status}; tier1=${result.tier1 ? result.tier1.passed : 'n/a'}; semantic=${result.semantic_status}\n`);
     if (result.execution_status === 'FAILED') return 1;
   }
   return 0;
@@ -207,4 +287,4 @@ if (require.main === module) {
   try { process.exitCode = main(process.argv.slice(2)); }
   catch (error) { process.stderr.write(`${error.message}\n`); process.exitCode = 1; }
 }
-module.exports = { prepare, promptFor, executeJob, treeHashes, verifyInputs, recordReview, reviewStatus };
+module.exports = { prepare, promptFor, executeJob, executeTwoTurnJob, evaluateTier1, treeHashes, verifyInputs, recordReview, reviewStatus };

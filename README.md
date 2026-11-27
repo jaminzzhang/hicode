@@ -258,9 +258,9 @@ TDD 拆分后先用流程图解释设计节点到任务的映射、执行依赖�
 
 | 宿主 | 分发形态 | 专业角色 | 实际控制与验证限制 |
 |---|---|---|---|
-| Claude Code | plugin root 下六个 Skill | root agents 目录 | 权限由宿主决定；manifest 校验不证明真实发现或角色调用 |
-| Codex | 默认 bundle 只含 Skill | 可选导出八个 TOML 角色 | 七个只读角色；coding-assistant 受父任务权限约束 |
-| OpenCode | 转换为 hicode-* Skill | 转换为 subagent | 安装路径/格式检查不证明实时权限或调用行为 |
+| Claude Code | plugin root 下六个 Skill | root `agents/` 目录 | 源 frontmatter 保持跨平台精简，实际权限由宿主决定；项目可按需本地覆写只读工具限制 |
+| Codex | 默认 bundle 只含 Skill | 可选导出八个 TOML 角色（支持 `--relative-to` 可移植路径） | 七个只读角色声明 `sandbox_mode = "read-only"`；`coding-assistant` 受父任务权限约束 |
+| OpenCode | 转换为 `hicode-*` Skill | 转换为 `subagent`（project scope 使用可移植相对路径） | 七个只读角色注入 `permission: edit/write deny, bash ask`；安装检查不证明实时宿主执行 |
 | Moss | learned-skills | 角色材料也作为 learned-skills | 不宣称具备原生子 Agent 隔离 |
 
 角色列表、输入输出和可选导出见 [Agent 说明](docs/agents/README.md)。tdd-guide 只读测试设计；测试与实现由同一执行者完成。缺角色时主 Agent 在原权限内继续。

@@ -97,6 +97,6 @@
 7. 合入文件和验证结果。
 8. 残余风险和后续动作。
 
-## 评估器 v2 兼容说明
+## 评估器 v2 与 ADR 0007 兼容说明
 
-当前契约以 `skill-opt/docs/EVALUATOR_SPEC.md` 为准。未完成独立语义复核时 hard_pass=false、score=null；旧关键词分数不能证明效果或驱动候选采纳。direct chat 仅可采集待复核报告，不能拿未复核的全零奖励启动训练优化。行为回放入口与实测边界见 `skill-opt/docs/ASTRA_BEHAVIOR_EVAL.md`。
+当前契约以 `skill-opt/docs/EVALUATOR_SPEC.md` 与 `docs/adr/0007-adopt-agentic-eval-driven-loop.md` 为准。未完成独立语义复核时 `hard_pass=false`、`score=null`；旧关键词分数不能证明效果或驱动候选采纳。原有 `skillopt==0.1.0` 单轮训练链已清除，任何候选补丁均须经候选红线摘要、隔离行为评测与人工审查后合入。

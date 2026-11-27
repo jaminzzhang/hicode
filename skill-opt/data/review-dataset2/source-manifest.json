@@ -145,44 +145,48 @@
     }
   ],
   "category_counts": {
-    "security": 6,
-    "maintainability": 24,
     "idempotency": 111,
     "transaction_consistency": 25,
+    "maintainability": 24,
     "exception_handling": 53,
     "sql": 48,
     "test_gap": 19,
-    "cache_lock": 2,
-    "java_spring": 12
+    "security": 6,
+    "java_spring": 12,
+    "cache_lock": 2
   },
   "category_counts_by_split": {
     "train": {
-      "security": 5,
-      "maintainability": 12,
-      "idempotency": 106,
-      "transaction_consistency": 21,
-      "exception_handling": 20,
-      "sql": 13,
-      "test_gap": 2,
+      "idempotency": 69,
+      "transaction_consistency": 20,
+      "maintainability": 19,
+      "exception_handling": 32,
+      "sql": 25,
+      "test_gap": 10,
+      "security": 2,
+      "java_spring": 2,
       "cache_lock": 1
     },
     "val": {
-      "maintainability": 12,
-      "sql": 16,
-      "test_gap": 13,
-      "exception_handling": 14,
-      "cache_lock": 1,
-      "transaction_consistency": 2,
-      "idempotency": 2
+      "java_spring": 7,
+      "exception_handling": 13,
+      "idempotency": 21,
+      "test_gap": 6,
+      "sql": 6,
+      "maintainability": 2,
+      "security": 1,
+      "transaction_consistency": 3,
+      "cache_lock": 1
     },
     "test": {
-      "sql": 19,
-      "exception_handling": 19,
-      "idempotency": 3,
+      "sql": 17,
+      "idempotency": 21,
+      "test_gap": 3,
+      "security": 3,
       "transaction_consistency": 2,
-      "test_gap": 4,
-      "java_spring": 12,
-      "security": 1
+      "java_spring": 3,
+      "exception_handling": 8,
+      "maintainability": 3
     }
   },
   "tag_coverage_by_split": {
@@ -211,12 +215,12 @@
         "java-spring",
         "public-source",
         "review",
+        "safety-redline",
         "sql-config-script",
         "state"
       ],
       "missing_golden_tags": [
         "amount",
-        "safety-redline",
         "scope-missing"
       ]
     },
@@ -239,9 +243,9 @@
     }
   },
   "pr_overlap_between_splits": {
-    "train_val": 1,
+    "train_val": 0,
     "train_test": 0,
-    "val_test": 2
+    "val_test": 0
   },
   "unknown_pr_item_ids_by_split": {
     "train": [],

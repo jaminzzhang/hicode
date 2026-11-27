@@ -10,7 +10,7 @@
 
 1. `items.jsonl`（Git 跟踪）：300 条公开来源源样本，每行一条 JSON。
 2. `source-manifest.json`（Git 跟踪）：公开来源、抓取时间、实际 repo 分布、按 split 的真实类别与标签覆盖缺口、跨 split 来源 PR 重叠数，以及各 split 无法识别来源 PR 的样例 ID。
-3. `train/items.json`、`val/items.json`、`test/items.json`（本地派生产物，已 `.gitignore`，不提交）：仅在本地运行 `build-review-dataset2.js` 时派生；SkillOpt runner 标准执行路径仍按 run 在 `skill-opt/outputs/<run-id>/split/` 生成派生目录。
+3. `train/items.json`、`val/items.json`、`test/items.json`（本地派生产物，已 `.gitignore`，不提交）：仅在本地运行 `build-review-dataset2.js` 时派生。
 
 ## 实际来源
 
@@ -64,7 +64,7 @@ GitHub 官方文档说明 Pull Request Review Comments 是针对 PR unified diff
 脱敏与字段边界：
 
 1. 私网 IP、示例 access key、secret key、password、token 等值统一替换为 `<REDACTED_...>`。
-2. 脱敏后的原始公开评论仅保存在 `source.original_review_comment` 中用于来源溯源，不写入 `review_materials` 或 `context.business_constraints` 等输入样式字段；目标 prompt 构造器 `prompt.py` 按字段白名单读取。
+2. 脱敏后的原始公开评论仅保存在 `source.original_review_comment` 中用于来源溯源，不写入 `review_materials` 或 `context.business_constraints` 等输入样式字段；评测输入构造必须按字段白名单读取。
 3. 不写入 GitHub 用户信息，不保存生产账号、生产配置、客户信息、生产日志或真实内部 MR；保留公开来源 URL，不把公开项目评论误写为目标项目内部真实缺陷。
 
 ## 真实覆盖缺口与验证
@@ -79,5 +79,5 @@ node --test skill-opt/tests/review-dataset.test.js
 当前 300 条快照的诚实统计（见 `source-manifest.json`）：
 
 1. `--profile public-corpus`（结构、唯一 ID、split 与脱敏检查）通过，但不代表满足正式金标资格。
-2. 真实标签缺口：`train` 与 `test` 缺少 `amount`、`scope-missing`；`val` 缺少 `amount`、`safety-redline`、`scope-missing`（实际 `amount_precision` 为 0 条）；因此默认严格金标模式会按缺口返回失败。
-3. GitHub API 和网页链接按同一仓库及 PR 编号归组。300 条样例均已识别来源 PR，`train-val`、`train-test`、`val-test` 分别重叠 1、0、2 个 PR。若升级为正式留出集，必须按 PR 分组切分并补充独立语义复核。
+2. 真实标签缺口：`train`、`val`、`test` 均真实缺少 `amount` 与 `scope-missing`（实际 `amount_precision` 为 0 条）；默认严格金标模式仍会按缺口返回失败，绝不做伪造补标。
+3. V4-P1-WP6 已通过 `build-review-dataset2.js --normalize-existing --resplit-by-pr` 按 Repo+PR 整组重切分，300 条样例按 `180 / 60 / 60` 分布，跨 split 来源 PR 重叠已归零（`train_val: 0`、`train_test: 0`、`val_test: 0`）。若升级为正式留出集，仍需补充独立语义复核与非 Java 样本。

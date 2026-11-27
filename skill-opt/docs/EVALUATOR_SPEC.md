@@ -4,7 +4,7 @@
 
 管理侧离线评估，输入为虚构或脱敏样例、目标模型报告，以及可选的人工或独立模型复核文件。v2 替代全文关键词判通过：正式字段与逐项发现用于确定性检查；关键词只召回候选；独立语义复核决定发现是否正确。目标模型自评不能作复核。
 
-`evaluator_version=2` 的分数与旧结果不可直接比较。没有复核时 `score=null`、`hard_pass=false`；`rule_score` 仅表示结构检查比例，不能作为候选采纳或模型准确率。现有 direct chat runner 可以采集待复核报告，但不再产生未经复核的正向 hard reward；不能拿全零奖励继续自动优化。完成复核后离线比较，或另行接入独立评审流程。
+`evaluator_version=2` 的分数与旧结果不可直接比较。没有复核时 `score=null`、`hard_pass=false`；`rule_score` 仅表示结构检查比例，不能作为候选采纳或模型准确率。原有 `skillopt==0.1.0` 单轮训练链已按 [ADR 0007](../../docs/adr/0007-adopt-agentic-eval-driven-loop.md) 清除，后续语义评测接入三层分级判分与人工校准门禁。
 
 ## 报告契约
 
@@ -24,7 +24,7 @@ node skill-opt/scripts/evaluate-review-output.js <item.json|items.jsonl> <output
 
 输出包含原样例 `JSON.stringify(item)` 和报告 UTF-8 文本的 SHA-256、`contract_pass`、`semantic_status`、`candidate_findings`、`matched_findings`、`missed_findings`、正式字段、结构化发现及失败原因。字节或 JSON 键顺序变化会使旧复核失效，需重新复核。
 
-SkillOpt 适配器使用自定义评分器时，会用内置 v2 评估器重新检查当前样例与报告。只有来自可信独立复核渠道的 `VERIFIED` 结果，且版本、样例 ID、两份 SHA-256 和报告契约均与本次检查一致，才可计入正向奖励。旧版结果和不匹配的结果保留在 `diagnostic_evaluation` 中供排查。
+任何自定义或独立语义复核脚本接入时，必须保持内置 v2 契约与输入身份一致：只有来自可信独立复核渠道的 `VERIFIED` 结果，且版本、样例 ID、两份 SHA-256 和报告契约均与本次检查一致，才可判定 `hard_pass=true`。
 
 ## 独立语义复核
 
@@ -51,6 +51,14 @@ SkillOpt 适配器使用自定义评分器时，会用内置 v2 评估器重新�
 
 `hard_pass` 还要求复核与样例/报告哈希匹配、所有必识别发现语义成立、全部实际发现经复核且无误报或严重度错误。包括 P0/P1 在内的漏报均不得通过。结构检查成功不能替代语义正确性。
 
-## 验收与采纳
+## 验收、三层分级判分与采纳
 
-回归包含否定、引用、矛盾、关键词堆砌、无问题样例、P0/P1 漏报、误报、严重度虚高、变更后旧复核、同句否定与许可。金标准 train/val/test 按来源隔离；不以验收集直接改写 Skill。候选必须经过固定环境的基线对照、独立复核和人工采纳，不能自动覆盖运行 Skill。真实 Astra 行为评测另见 `ASTRA_BEHAVIOR_EVAL.md`。
+回归包含否定、引用、矛盾、关键词堆砌、无问题强负例、P0/P1 漏报、误报、严重度虚高、变更后旧复核、同句否定与许可。金标准 `review-golden/items.jsonl`（84 条多类型样例）按 `train` / `val` / 冻结 `test`（`frozen-held-out-v4`）隔离；公开弱标注语料 `review-dataset2` 已按 Repo+PR 归组消除跨 split 泄漏（重叠为 0）。禁止以留出集直接改写 Skill。
+
+除 `review-evaluator.js`（Tier 1 报告契约）外，`skill-opt/scripts/eval-judge.js` 提供 Tier 2/3 能力：
+
+1. **原子布尔 Rubric 独立 Judge**（`evaluateRubricJudge`）：校验异构模型（禁止 `judge_model === targetModel` 自评）、`item_sha256`/`report_sha256` 绑定、逐条 `YES/NO` 裁决及必须存在于回复或轨迹中的逐字原文引文（否则返回 `INVALID_QUOTE`），命中 `severity_veto: true` 项失败立即一票否决。
+2. **人工校准门禁**（`evaluateCalibration` / `--calibrate`）：基于 `skill-opt/data/judge-calibration.json` 校验一致率 ≥ 90% 或 Cohen's κ ≥ 0.85，同时输出假阳/假阴率与分歧明细。
+3. **三臂 Pareto 对照与失败根因聚类**（`buildEvalDiffReport` / `--diff-report`）：对比 `none` / `baseline` / `candidate` 的可评估通过率、确认点遵守率、P0/P1 漏报率、负例误报率、Token/耗时均值与 P95 及显式分母，并归类 `routing-error`、`conditional-load-miss`、`confirmation-violation`、`high-integrity-miss`、`false-positive`、`tool-misuse`、`contract-error`、`execution-failure`。
+
+候选必须经过固定环境的基线对照、独立复核和人工采纳，不能自动覆盖运行 Skill。多宿主行为评测另见 `ASTRA_BEHAVIOR_EVAL.md`。

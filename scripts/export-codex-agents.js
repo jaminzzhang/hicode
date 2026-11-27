@@ -16,11 +16,25 @@ function noSymlink(file) {
 function isLink(file) {
   try { return fs.lstatSync(file).isSymbolicLink(); } catch (e) { if (e.code === 'ENOENT') return false; throw e; }
 }
-function exportAgents({ root = path.resolve(__dirname, '..'), outputDir, skillsDir, dryRun = false }) {
+function resolveSkillReference(target, relativeBase) {
+  if (!relativeBase) return target;
+  const rel = path.relative(relativeBase, target);
+  if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
+    throw new Error('Skill path must be inside --relative-to directory: ' + target);
+  }
+  return rel.split(path.sep).join('/');
+}
+function exportAgents({ root = path.resolve(__dirname, '..'), outputDir, skillsDir, relativeTo, dryRun = false }) {
   if (!outputDir || !skillsDir) throw new Error('outputDir and skillsDir are required');
   const output = path.resolve(outputDir), skills = path.resolve(skillsDir);
   noSymlink(output); noSymlink(skills);
   if (!fs.statSync(skills).isDirectory()) throw new Error('Skill root must be a directory');
+  let relativeBase = null;
+  if (relativeTo) {
+    relativeBase = path.resolve(relativeTo);
+    noSymlink(relativeBase);
+    if (!fs.statSync(relativeBase).isDirectory()) throw new Error('--relative-to must be a directory');
+  }
   const planned = ROLES.map((role) => {
     const source = path.join(root, 'agents', role+'.md'); noSymlink(source);
     const text = fs.readFileSync(source, 'utf8');
@@ -33,7 +47,7 @@ function exportAgents({ root = path.resolve(__dirname, '..'), outputDir, skillsD
     body = body.replace(/\.\.\/skills\/([a-z-]+)\/SKILL\.md/g, (_, skill) => {
       const target = path.join(skills, skill, 'SKILL.md'); noSymlink(target);
       if (!fs.existsSync(target) || !fs.statSync(target).isFile()) throw new Error('Missing Skill: '+target);
-      references++; return target;
+      references++; return resolveSkillReference(target, relativeBase);
     });
     if (!references) throw new Error('No resolvable Skill reference: '+source);
     for (const other of ROLES) body = body.replaceAll('`'+other+'`', '`hicode-'+other+'`');
@@ -62,7 +76,8 @@ function main(args) {
     if (args[i]==='--dry-run') options.dryRun=true;
     else if (args[i]==='--output-dir' && args[i+1] && !args[i+1].startsWith('--')) options.outputDir=args[++i];
     else if (args[i]==='--skills-dir' && args[i+1] && !args[i+1].startsWith('--')) options.skillsDir=args[++i];
-    else throw new Error('Usage: node scripts/export-codex-agents.js --output-dir <directory> --skills-dir <installed-plugin/skills> [--dry-run]');
+    else if (args[i]==='--relative-to' && args[i+1] && !args[i+1].startsWith('--')) options.relativeTo=args[++i];
+    else throw new Error('Usage: node scripts/export-codex-agents.js --output-dir <directory> --skills-dir <installed-plugin/skills> [--relative-to <project-root>] [--dry-run]');
   }
   return exportAgents(options);
 }

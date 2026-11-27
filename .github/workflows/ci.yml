@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  core-checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node-version: [18, 20]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Run core health check
+        run: bash scripts/health-check.sh --core
+
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run Node script and evaluation tests
+        shell: pwsh
+        run: |
+          node --test scripts/tests/*.test.js skill-opt/tests/*.test.js
+          node scripts/check-skill-resources.js
+          node scripts/check-skill-trigger-regression.js
+          node scripts/sync-agent-common.js --check
+      - name: Verify PowerShell installer previews and isolated lifecycle
+        shell: pwsh
+        run: |
+          $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("hicode-win-ci-" + [System.Guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+          try {
+            $env:CODEX_MARKETPLACE_PATH = Join-Path $tmp ".agents/plugins/marketplace.json"
+            $env:CODEX_PLUGIN_ROOT = Join-Path $tmp "plugins"
+            $env:OPENCODE_CONFIG_DIR = Join-Path $tmp "opencode"
+            $env:HICODE_CODEX_SKIP_ADD = "1"
+            $env:HICODE_CODEX_SKIP_REMOVE = "1"
+
+            pwsh ./install.ps1 -All -DryRun -Yes
+            pwsh ./install.ps1 -Uninstall -All -DryRun -Yes
+            pwsh ./install.ps1 -Moss -MossAgentId fixture -DryRun -Yes
+
+            $proj = Join-Path $tmp "project"
+            New-Item -ItemType Directory -Path $proj -Force | Out-Null
+
+            pwsh ./install.ps1 -OpenCode -OpenCodeScope project -OpenCodeProjectDir $proj -Yes
+            if (-not (Test-Path (Join-Path $proj ".opencode/skills/hicode-hi/coding-rules.md"))) {
+              throw "Missing OpenCode project skill asset"
+            }
+            pwsh ./install.ps1 -Uninstall -OpenCode -OpenCodeScope project -OpenCodeProjectDir $proj -Yes
+            if (Test-Path (Join-Path $proj ".opencode/skills/hicode-hi")) {
+              throw "OpenCode project skill was not removed on uninstall"
+            }
+
+            pwsh ./install.ps1 -Codex -CodexScope project -CodexProjectDir $proj -Yes
+            if (-not (Test-Path (Join-Path $proj "plugins/hicode/.codex-plugin/plugin.json"))) {
+              throw "Missing Codex project plugin bundle"
+            }
+            pwsh ./install.ps1 -Uninstall -Codex -CodexScope project -CodexProjectDir $proj -Yes
+            if (Test-Path (Join-Path $proj "plugins/hicode")) {
+              throw "Codex project bundle was not removed on uninstall"
+            }
+          } finally {
+            Remove-Item -Path $tmp -Recurse -Force -ErrorAction SilentlyContinue
+          }

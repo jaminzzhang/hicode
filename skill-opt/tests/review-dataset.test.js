@@ -10,6 +10,9 @@ const {
   computeDatasetStats,
   normalizeExistingItem,
 } = require("../scripts/review-dataset2-transform.js");
+const { resplitByPrGroup } = require("../scripts/build-review-dataset2.js");
+const path = require("node:path");
+const { readJsonlFile } = require("../scripts/review-dataset.js");
 
 function item(overrides = {}) {
   return {
@@ -236,4 +239,40 @@ test("review-dataset2 transform strips legacy reviewer comment inputs, avoids fa
   assert.equal(once.tags.includes("safety-redline"), false);
   const stats = computeDatasetStats([once]);
   assert.ok(stats.tag_coverage_by_split.val.missing_golden_tags.includes("amount"));
+});
+
+test("resplitByPrGroup eliminates cross-split PR overlap and live datasets meet V4-P1-WP6 invariants", () => {
+  const synth = [1, 1, 2, 2, 3, 4, 5, 6].map((pr, idx) =>
+    item({
+      id: `p-${idx}`,
+      split: idx < 4 ? "train" : idx < 6 ? "val" : "test",
+      tags: ["review", "public-source", "format-output"],
+      source: {
+        repo: "example/repo",
+        html_url: `https://github.com/example/repo/pull/${pr}#r${idx}`,
+        pull_request_url: `https://api.github.com/repos/example/repo/pulls/${pr}`,
+      },
+    })
+  );
+  const grouped = resplitByPrGroup(synth, { train: 4, val: 2, test: 2 });
+  const diag = validateDataset(grouped, { profile: "public-corpus" }).diagnostics;
+  assert.deepEqual(diag.pr_overlap_between_splits, { train_val: 0, train_test: 0, val_test: 0 });
+
+  const golden = readJsonlFile(path.join(__dirname, "../data/review-golden/items.jsonl")).map((r) => r.item);
+  assert.ok(golden.length >= 80, `expected >= 80 golden items, got ${golden.length}`);
+  const goldenValid = validateDataset(golden, { profile: "golden" });
+  assert.equal(goldenValid.valid, true, goldenValid.errors.join("\n"));
+  const profiles = ["web-client", "service", "data", "ai", "library-tool", "realtime", "high-integrity"];
+  for (const split of ["train", "val", "test"]) {
+    const splitItems = golden.filter((x) => x.split === split);
+    for (const p of profiles) {
+      assert.ok(splitItems.some((x) => x.system_profile === p), `golden split ${split} missing profile ${p}`);
+    }
+    assert.ok(splitItems.some((x) => x.tags.includes("negative-clean")), `golden split ${split} missing negative-clean`);
+  }
+  assert.ok(golden.every((x) => Array.isArray(x.rubrics) && x.rubrics.length >= 2), "every golden item needs atomic rubrics");
+
+  const ds2 = readJsonlFile(path.join(__dirname, "../data/review-dataset2/items.jsonl")).map((r) => r.item);
+  const ds2Diag = validateDataset(ds2, { profile: "public-corpus" }).diagnostics;
+  assert.deepEqual(ds2Diag.pr_overlap_between_splits, { train_val: 0, train_test: 0, val_test: 0 });
 });

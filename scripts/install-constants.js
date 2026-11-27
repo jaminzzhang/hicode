@@ -19,14 +19,17 @@ const AGENT_NAMES = [
 
 const RUNTIME_DOCS = [
   "skills/hi/coding-rules.md",
+  "skills/hi/rules-architecture-security.md",
+  "skills/hi/rules-state-reliability.md",
+  "skills/hi/rules-verification-integrity.md",
   "skills/hi/system-profiles.md",
   "skills/init/hicode-entry-section.md",
   "skills/init/maintenance.md",
   "skills/init/project-rules.md",
   "skills/init/DOMAIN_KNOWLEDGE.md",
   "skills/init/PROJ_CONTEXT.md",
-  "skills/init/ADR-template.md",
   "skills/scope/design-tree.md",
+  "skills/scope/design-visualization.md",
   "skills/scope/feature_context.md",
   "skills/scope/scope-plan.md",
   "skills/scope/ADR-template.md",
@@ -38,6 +41,13 @@ const RUNTIME_DOCS = [
   "skills/release/branch-review.md",
   "skills/release/preparation.md",
   "skills/release/release-report.md",
+];
+
+const RUNTIME_TOOLS = [
+  "skills/hi/hicode-tool.js",
+  "skills/hi/tool-evidence.js",
+  "skills/hi/tool-entry.js",
+  "skills/hi/tool-design.js",
 ];
 
 const IGNORED_NAMES = new Set([".DS_Store", "Thumbs.db"]);
@@ -62,6 +72,7 @@ module.exports = {
   MARKETPLACE_NAME,
   PLUGIN_NAME,
   RUNTIME_DOCS,
+  RUNTIME_TOOLS,
   SKILL_NAMES,
   copyDir,
 };

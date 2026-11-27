@@ -9,8 +9,19 @@ function rewriteAgentReferences(content, prefix) {
   return content;
 }
 
+function rewriteSkillRoutes(content, skillNames) {
+  let next = content;
+  for (const name of skillNames) {
+    if (name === 'hi') continue;
+    next = next.replaceAll('`hicode:' + name + '`', '`hicode-' + name + '`');
+  }
+  // Rewrite logical shared resource names without double-prefixing already rewritten paths.
+  next = next.replace(/(^|[^a-zA-Z0-9_/-])hi\/(coding-rules|system-profiles)\.md\b/g, '$1hicode-hi/$2.md');
+  return next;
+}
+
 // OpenCode and Moss rename sibling skill directories to hicode-<name>.
-// Rewrite bundled Markdown links in entries and conditional resources alike.
+// Rewrite bundled Markdown links, route tokens, logical shared paths and role names alike.
 function rewriteSkillLinks(directory, skillNames, rolePrefix = '') {
   const siblings = new Set(skillNames);
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
@@ -20,10 +31,11 @@ function rewriteSkillLinks(directory, skillNames, rolePrefix = '') {
       const source = fs.readFileSync(file, 'utf8');
       const linked = source.replace(/\]\(\.\.\/([^/\s)]+)\//g, (link, name) =>
         siblings.has(name) ? `](../hicode-${name}/` : link);
-      const rewritten = rewriteAgentReferences(linked, rolePrefix);
+      const routed = rewriteSkillRoutes(linked, skillNames);
+      const rewritten = rewriteAgentReferences(routed, rolePrefix);
       if (rewritten !== source) fs.writeFileSync(file, rewritten);
     }
   }
 }
 
-module.exports = { rewriteAgentReferences, rewriteSkillLinks };
+module.exports = { rewriteAgentReferences, rewriteSkillLinks, rewriteSkillRoutes };

@@ -19,7 +19,7 @@ description: 按项目证据初始化 AGENTS.md。Use when 用户要求 hicode �
 | 只补项目上下文 | 已有事实直接补齐，未知项单列 | 创建对应文档时读 [DOMAIN_KNOWLEDGE.md](DOMAIN_KNOWLEDGE.md) 或 [PROJ_CONTEXT.md](PROJ_CONTEXT.md) |
 | 明确要求建设规则和上下文 | 在 `AGENTS.md` 之外补用户指定的规则与事实文档 | 按各分支逐项加载；不预读全部模板 |
 
-模板相对路径以本 Skill 目录解析，目标文件路径以已确认的目标项目根目录解析。只有重大、难逆且存在真实取舍的决策需要 ADR 草稿，此时才读取 [ADR-template.md](ADR-template.md)。
+模板相对路径以本 Skill 目录解析，目标文件路径以已确认的目标项目根目录解析。只有重大、难逆且存在真实取舍的决策需要 ADR 草稿，此时才读取 [ADR-template.md](../scope/ADR-template.md)。
 
 入口同步、版本预览、升级影响或持续维护时，读取 [maintenance.md](maintenance.md)。已要求更新即授权本次有依据的可逆修改；只要求预览则不写。
 

@@ -2,31 +2,28 @@
 
 ## 定位
 
-本目录保存人工构造、脱敏的 `hicode_review` JSONL 样例，用于 SkillOpt 离线评估、runner/adapter 验证和后续训练优化。
+本目录保存人工构造、脱敏的 `hicode_review` JSONL 金标准样例，用于管理侧离线评估与三层分级判分闭环（见 `docs/adr/0007-adopt-agentic-eval-driven-loop.md`）。
 
-当前样例基于金融/保险理赔系统常见风险面人工抽象设计（历史分析原稿不在本仓库运行或管理文档中维护），包括理赔金额、状态流转、财务结算、外部接口、RocketMQ、PBS 批处理、MyBatis/OceanBase、DDL/DML、JSP 权限过滤链和客户信息脱敏。
+V4-P1-WP6 已将金标从早期 30 条 Java 偏态样本扩充至 **84 条多类型人工脱敏样例**（`train` 42 / `val` 18 / 冻结留出集 `test` 24），将 Java 占比从 83.3% 降至 29.8%（25/84），在三个 split 均均衡覆盖全部 7 类 `system-profiles`、跨行业高严谨业务（保险/金融、SaaS 计费、电商库存与退款、清结算）以及 10 条强负例（`negative-clean`，含已保护代码与命名诱饵），每条均附原子布尔 `rubrics[]`（含一票否决标记 `severity_veto`）。
 
 ## 文件
 
-1. `items.jsonl`：golden 样例源文件。每行一条 JSON 记录。
+1. `items.jsonl`：golden 样例源文件（84 条，每行一条 JSON 记录）。
 
-默认 train wrapper 直接读取本文件，并生成 SkillOpt split directory：
+校验命令：
 
 ```bash
-bash skill-opt/scripts/run-review-train-deepseek.sh --run-id <run-id>
+node skill-opt/scripts/validate-review-dataset.js skill-opt/data/review-golden/items.jsonl
 ```
 
-运行期 split 目录由 runner 派生到 `skill-opt/outputs/<run-id>/split/{train,val,test}/items.json`，不要手工维护。
+## 覆盖面与留出集隔离
 
-## 覆盖面
+样例按 `train`（`dev`）、`val`（`dev`）、`test`（`frozen-held-out-v4`）分层切分，`test` 中全部新增场景与 `train`/`val` 剧情及文件名完全独立，冻结用于最终对照，禁止直接用于改写 Skill。每个 split 都覆盖：
 
-样例按 `train`、`val`、`test` 分层切分。每个 split 都至少覆盖：
-
-1. 安全红线、客户材料未脱敏、原始上传内容、日志/返回值泄露。
-2. 金额、状态、幂等、重复提交、消息重复消费和批处理重跑。
-3. SQL、配置、DDL/DML、回滚、影响范围和证据缺口。
-4. Java/Spring 事务、异常、外部接口 fallback、批处理一致性。
-5. 审查范围、需求证据、TDD/测试证据和建议性结论格式。
+1. 全部 7 类系统特征：`web-client`、`service`、`data`、`ai`、`library-tool`、`realtime`、`high-integrity`。
+2. 全部 9 项必保风险标签：`safety-redline`、`amount`、`state`、`idempotency`、`evidence-gap`、`sql-config-script`、`java-spring`、`scope-missing`、`format-output`。
+3. 强负例（`negative-clean`）：含已保护幂等/脱敏代码与容易诱发误报的变量命名（如 `rawCustomerPayload` 实为已脱敏摘要），预期 `NO_BLOCKING_FINDINGS`、`min_risk: "NONE"`。
+4. 原子布尔 `rubrics[]`：可直接输入 `skill-opt/scripts/eval-judge.js` 进行异构模型原文引文核验与一票否决裁决。
 
 ## 安全边界
 
