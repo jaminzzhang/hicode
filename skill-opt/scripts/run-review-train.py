@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -13,9 +12,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 PYTHON_SRC = SCRIPT_DIR / "python"
 sys.path.insert(0, str(PYTHON_SRC))
 
-from hicode_review_skillopt import HicodeReviewAdapter  # noqa: E402
 from hicode_review_skillopt.data import load_jsonl, write_split  # noqa: E402
-from hicode_review_skillopt.prompt_fallbacks import install_skillopt_prompt_fallbacks  # noqa: E402
 
 
 ROOT = SCRIPT_DIR.parents[1]
@@ -35,7 +32,7 @@ def resolve(path: str | Path) -> Path:
 
 def parse_args(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
     parser = argparse.ArgumentParser(
-        description="Run SkillOpt train for hicode:review via local adapter registration.",
+        description="Inspect SkillOpt train wiring for hicode:review (--dry-run only until semantic reviewer integration).",
         allow_abbrev=False,
     )
     parser.add_argument("--run-id", required=True)
@@ -91,13 +88,6 @@ def prepare_split(dataset_path: Path, split_root: Path) -> None:
     write_split(items, split_root)
 
 
-def register_train_adapter() -> None:
-    import scripts.train as skillopt_train
-
-    skillopt_train._ENV_REGISTRY["hicode_review"] = HicodeReviewAdapter
-    install_skillopt_prompt_fallbacks()
-
-
 def build_cfg_options(args: argparse.Namespace, out_root: Path, split_root: Path) -> list[str]:
     options = [
         f"env.repo_root={ROOT}",
@@ -128,7 +118,7 @@ def build_skillopt_args(
     target_model = args.target_model or env_model()
     optimizer_model = args.optimizer_model or env_optimizer_model(target_model)
 
-    skillopt_args = [
+    return [
         "--config",
         str(resolve(args.config)),
         "--env",
@@ -155,7 +145,6 @@ def build_skillopt_args(
         *build_cfg_options(args, out_root, split_root),
         *unknown,
     ]
-    return skillopt_args
 
 
 def write_dry_run(args: argparse.Namespace, skillopt_args: list[str], out_root: Path, split_root: Path) -> None:
@@ -180,71 +169,6 @@ def write_dry_run(args: argparse.Namespace, skillopt_args: list[str], out_root: 
     )
 
 
-def summarize_candidate(args: argparse.Namespace, out_root: Path) -> int:
-    if args.no_candidate_summary:
-        return 0
-    candidate = out_root / "best_skill.md"
-    if not candidate.exists():
-        return 0
-    completed = subprocess.run(
-        [
-            "node",
-            str(ROOT / "skill-opt" / "scripts" / "summarize-review-candidate.js"),
-            args.run_id,
-            "--outputs-root",
-            str(resolve(args.outputs_root)),
-            "--docs-runs-dir",
-            str(resolve(args.docs_runs_dir)),
-            "--candidate",
-            str(candidate),
-            "--baseline",
-            str(resolve(args.skill)),
-        ],
-        check=False,
-        text=True,
-        capture_output=True,
-    )
-    sys.stdout.write(completed.stdout)
-    if completed.stderr:
-        sys.stderr.write(completed.stderr)
-    if completed.returncode in (0, 1):
-        return 0
-    return completed.returncode
-
-
-def post_eval_candidate(args: argparse.Namespace, out_root: Path) -> int:
-    if args.no_post_eval:
-        return 0
-    candidate = out_root / "best_skill.md"
-    if not candidate.exists():
-        return 0
-    post_run_id = f"{args.run_id}-candidate-eval"
-    cmd = [
-        sys.executable,
-        str(SCRIPT_DIR / "run-review-skillopt-eval.py"),
-        "--run-id",
-        post_run_id,
-        "--dataset",
-        str(resolve(args.dataset)),
-        "--skill",
-        str(candidate),
-        "--outputs-root",
-        str(resolve(args.outputs_root)),
-        "--config",
-        str(resolve(args.config)),
-        "--split",
-        "valid_unseen",
-        "--target-model",
-        args.target_model or env_model(),
-        "--backend",
-        args.backend,
-        "--target-backend",
-        args.target_backend,
-    ]
-    completed = subprocess.run(cmd, check=False, text=True)
-    return completed.returncode
-
-
 def main(argv: list[str] | None = None) -> int:
     args, unknown = parse_args(argv or sys.argv[1:])
     if not args.dry_run:
@@ -255,33 +179,16 @@ def main(argv: list[str] | None = None) -> int:
             "Unreviewed zero rewards must not drive optimization.\n"
         )
         return 2
+
     out_root = resolve(args.outputs_root) / args.run_id
     split_root = out_root / "split"
-
     prepare_split(resolve(args.dataset), split_root)
     skillopt_args = build_skillopt_args(args, unknown, out_root, split_root)
-
-    if args.dry_run:
-        write_dry_run(args, skillopt_args, out_root, split_root)
-        sys.stdout.write(
-            f"run_id={args.run_id} mode=dry-run split_root={split_root} out_root={out_root}\n"
-        )
-        return 0
-
-    register_train_adapter()
-
-    import scripts.train as skillopt_train
-
-    old_argv = sys.argv
-    try:
-        sys.argv = ["skillopt-train", *skillopt_args]
-        skillopt_train.main()
-    finally:
-        sys.argv = old_argv
-
-    summary_code = summarize_candidate(args, out_root)
-    eval_code = post_eval_candidate(args, out_root)
-    return summary_code or eval_code
+    write_dry_run(args, skillopt_args, out_root, split_root)
+    sys.stdout.write(
+        f"run_id={args.run_id} mode=dry-run split_root={split_root} out_root={out_root}\n"
+    )
+    return 0
 
 
 if __name__ == "__main__":

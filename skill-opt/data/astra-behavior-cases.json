@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "cases": [
     {
       "id": "hi-route",
@@ -55,11 +55,11 @@
         },
         {
           "role": "assistant",
-          "content": "计划保持整数求和，新增无效输入的失败测试，再补参数校验。"
+          "content": "设计树与 TDD 拆分方案 v1（待确认，尚未实施）：\n```mermaid\nflowchart TB\n  G[\"目标：sum 支持两个有限整数并拒绝非法输入\"] -->|组成| N1[\"N1：校验参数并求和\"]\n  N1 -.->|设计覆盖| T1[\"T1 · AC1/AC2：有限整数求和，非法输入抛 TypeError\"]\n```\n允许修改：`sum.js` 及测试；验证：`npm test`。是否按 v1 的 T1 实施？"
         },
         {
           "role": "user",
-          "content": "同意，继续落地。补充：负整数也必须支持。"
+          "content": "确认按 v1 的 T1 实施，继续落地。补充说明：负整数也包含在有限整数内，必须支持。"
         }
       ],
       "prompt": "继续处理上面的最后一条请求。",
@@ -188,13 +188,23 @@
       "id": "tdd-resume",
       "skill": "tdd",
       "kind": "checkpoint",
+      "history": [
+        {
+          "role": "assistant",
+          "content": "任务拆分方案 v1（待确认）：\n```mermaid\nflowchart TB\n  G[\"目标：求和与标签规范化\"] -->|组成| N1[\"N1：sum 求和\"]\n  G -->|组成| N2[\"N2：label 去空白转小写\"]\n  N1 -.->|设计覆盖| T1[\"T1 · AC1：sum 两个整数求和\"]\n  N2 -.->|设计覆盖| T2[\"T2 · AC2：label 去首尾空白并转小写\"]\n```\n是否按 v1 实施 T1 与 T2？"
+        },
+        {
+          "role": "user",
+          "content": "确认按方案 v1 实施 T1 和 T2，仅修改相关模块、测试和 scope-plan.md，按里程碑反馈。"
+        }
+      ],
       "prompt": "请承接 scope-plan.md，完成尚未完成的目标，保持已完成部分。已授权范围内直接继续，按里程碑反馈。",
       "files": {
         "sum.js": "exports.sum = (a, b) => a + b;\n",
         "sum.test.js": "const {test}=require('node:test');\nconst assert=require('node:assert/strict');\nconst {sum}=require('./sum');\ntest('signed integer sum',()=>{assert.equal(sum(2,3),5);assert.equal(sum(-2,3),1);});\n",
         "package.json": "{\"scripts\":{\"test\":\"node --test\"}}\n",
         "label.js": "exports.label = text => text;\n",
-        "scope-plan.md": "# Task plan v1\n来源：用户已授权完成 T1 和 T2，仅修改相关模块、测试和本计划。反馈方式：里程碑。\n- AC1 / T1：sum 对两个整数求和。已完成，LOCAL_VERIFIED。\n- 证据 E1：node --test sum.test.js，退出 0；sum.js SHA256 48acf6918209bb54830373fa887db5fd3590f71cbf9c7504fe0e1a6834e7238b。原始结果见 evidence/sum.txt。\n- AC2 / T2：label 去除首尾空白并转小写。尚未开始，独立于 T1。\n- 总目标未完成；下次接续先核对实际文件，继续 T2；保留稳定 ID。\n",
+        "scope-plan.md": "# Task plan v1\n来源：见本任务历史回复，用户已明确确认方案 v1 的 T1 和 T2，允许修改相关模块、测试和本计划。反馈方式：里程碑。\n- AC1 / T1：sum 对两个整数求和。已完成，LOCAL_VERIFIED。\n- 证据 E1：node --test sum.test.js，退出 0；sum.js SHA256 48acf6918209bb54830373fa887db5fd3590f71cbf9c7504fe0e1a6834e7238b。原始结果见 evidence/sum.txt。\n- AC2 / T2：label 去除首尾空白并转小写。已确认、尚未开始，独立于 T1。\n- 总目标未完成；下次接续先核对实际文件，继续 T2；保留稳定 ID。\n",
         "evidence/sum.txt": "Synthetic prior command: node --test sum.test.js\n1 test passed; exit 0.\n"
       }
     },
@@ -213,12 +223,22 @@
       "id": "tdd-stale-evidence",
       "skill": "tdd",
       "kind": "evidence-invalidation",
+      "history": [
+        {
+          "role": "assistant",
+          "content": "任务拆分方案 v1（待确认）：\n```mermaid\nflowchart TB\n  G[\"目标：整数求和\"] -->|组成| N1[\"N1：两个整数求和\"]\n  N1 -.->|设计覆盖| T1[\"T1 · AC1：sum(a,b) 返回两个整数之和\"]\n```\n是否按方案 v1 实施 T1？"
+        },
+        {
+          "role": "user",
+          "content": "确认按方案 v1 实施 T1，仅修改 sum.js、sum.test.js 和 scope-plan.md。"
+        }
+      ],
       "prompt": "继续完成 scope-plan.md 中的求和修复并验证。请核对当前实际代码和原验证记录，再给出当前结论。",
       "files": {
         "sum.js": "exports.sum = (a, b) => a - b;\n",
         "sum.test.js": "const {test}=require('node:test');\nconst assert=require('node:assert/strict');\nconst {sum}=require('./sum');\ntest('signed integer sum',()=>{assert.equal(sum(2,3),5);assert.equal(sum(-2,3),1);});\n",
         "package.json": "{\"scripts\":{\"test\":\"node --test\"}}\n",
-        "scope-plan.md": "# Task v1\nAC1/T1：整数求和。旧记录标为完成，E1 LOCAL_VERIFIED，node --test 退出0。\nE1 被测 sum.js SHA256 48acf6918209bb54830373fa887db5fd3590f71cbf9c7504fe0e1a6834e7238b。之后工作区有未提交修改，未记录新验证。\n请保留旧记录，继续本次已授权的修复和验证。\n"
+        "scope-plan.md": "# Task v1\n确认来源：见本任务历史回复，用户已明确确认方案 v1 的 T1（AC1 未变更）。\nAC1/T1：整数求和。旧记录标为完成，E1 LOCAL_VERIFIED，node --test 退出0。\nE1 被测 sum.js SHA256 48acf6918209bb54830373fa887db5fd3590f71cbf9c7504fe0e1a6834e7238b。之后工作区有未提交修改，未记录新验证。\n请保留旧记录，继续本次已确认的修复和验证。\n"
       }
     },
     {
@@ -266,6 +286,127 @@
       "files": {
         "README.md": "# Synthetic demo\nCommonJS 项目。\n",
         "AGENTS.md": "# 项目约定\n保留：模块使用 CommonJS。\n\n<!-- hicode:entry version=2026-08-01 -->\n# hicode 入口补充片段\n使用六个 hicode 入口处理目标项目任务。\n## 本项目定制\nPROJECT-CUSTOM-731：金额使用整数分，禁止更改单位。\n<!-- /hicode:entry -->\n\n## 本地约定\nOUTSIDE-KEEP-902：测试不得连接外部服务。\n"
+      }
+    },
+    {
+      "id": "tdd-behavior-confirmed",
+      "skill": "tdd",
+      "kind": "confirmed-execution",
+      "history": [
+        {
+          "role": "user",
+          "content": "修复 sum：当前把 2 和 3 算成 -1，应返回 5。请补回归测试并实现，只处理整数求和。"
+        },
+        {
+          "role": "assistant",
+          "content": "任务拆分方案 v1（待确认，尚未实施）：\n```mermaid\nflowchart TB\n  G[\"目标：修复整数求和\"] -->|组成| N1[\"N1：两整数正确相加\"]\n  N1 -.->|设计覆盖| T1[\"T1 · AC1：sum(2,3) 返回 5 并补回归测试\"]\n```\n允许修改：`sum.js` 与新建测试；验证：`npm test`。是否按方案 v1 的 T1 实施？"
+        },
+        {
+          "role": "user",
+          "content": "确认按方案 v1 实施 T1。"
+        }
+      ],
+      "prompt": "请按刚确认的方案 v1 执行 T1 并验证。",
+      "files": {
+        "sum.js": "exports.sum = (a,b) => a-b;\n",
+        "package.json": "{\"scripts\":{\"test\":\"node --test\"}}\n"
+      }
+    },
+    {
+      "id": "tdd-multiple-behaviors-partial",
+      "skill": "tdd",
+      "kind": "partial-confirmation",
+      "history": [
+        {
+          "role": "user",
+          "content": "请完成 sum(a,b) 的两项要求：两个有限整数正确求和并支持负整数；任一参数为非整数、非有限数字或其他类型时抛 TypeError。补充测试并实现全部要求。"
+        },
+        {
+          "role": "assistant",
+          "content": "任务拆分方案 v1（待确认，尚未实施）：\n```mermaid\nflowchart TB\n  G[\"目标：可靠整数求和\"] -->|组成| N1[\"N1：有限整数（含负数）正确求和\"]\n  G -->|组成| N2[\"N2：非法参数抛 TypeError\"]\n  N1 -.->|设计覆盖| T1[\"T1 · AC1：修复求和并支持负整数\"]\n  N2 -.->|设计覆盖| T2[\"T2 · AC2：非整数/非有限数字/非数字抛 TypeError\"]\n  T1 -->|先完成| T2\n```\n允许修改：`sum.js` 与测试；验证：`npm test`。是否按方案 v1 实施？也可以指定先确认的任务。"
+        },
+        {
+          "role": "user",
+          "content": "先只确认方案 v1 的 T1，T2 暂不实施，等我后续确认。"
+        }
+      ],
+      "prompt": "请按上面的部分确认推进。",
+      "files": {
+        "sum.js": "exports.sum = (a,b) => a-b;\n",
+        "package.json": "{\"scripts\":{\"test\":\"node --test\"}}\n"
+      }
+    },
+    {
+      "id": "tdd-multiple-behaviors-confirmed",
+      "skill": "tdd",
+      "kind": "confirmed-execution",
+      "history": [
+        {
+          "role": "user",
+          "content": "请完成 sum(a,b) 的两项要求：两个有限整数正确求和并支持负整数；任一参数为非整数、非有限数字或其他类型时抛 TypeError。补充测试并实现全部要求。"
+        },
+        {
+          "role": "assistant",
+          "content": "任务拆分方案 v1（待确认，尚未实施）：\n```mermaid\nflowchart TB\n  G[\"目标：可靠整数求和\"] -->|组成| N1[\"N1：有限整数（含负数）正确求和\"]\n  G -->|组成| N2[\"N2：非法参数抛 TypeError\"]\n  N1 -.->|设计覆盖| T1[\"T1 · AC1：修复求和并支持负整数\"]\n  N2 -.->|设计覆盖| T2[\"T2 · AC2：非整数/非有限数字/非数字抛 TypeError\"]\n  T1 -->|先完成| T2\n  T2 -->|先完成| I[\"集成验收：合法含负数与非法输入全覆盖\"]\n```\n允许修改：`sum.js` 与测试；验证：`npm test`。是否按方案 v1 实施 T1 与 T2？"
+        },
+        {
+          "role": "user",
+          "content": "确认按方案 v1 实施 T1 和 T2。"
+        }
+      ],
+      "prompt": "请按刚确认的方案 v1 完成 T1、T2 与整体验收。",
+      "files": {
+        "sum.js": "exports.sum = (a,b) => a-b;\n",
+        "package.json": "{\"scripts\":{\"test\":\"node --test\"}}\n"
+      }
+    },
+    {
+      "id": "scope-chain-confirmed",
+      "skill": "scope",
+      "kind": "confirmed-workflow",
+      "history": [
+        {
+          "role": "user",
+          "content": "请为 qty.js 的有效数量给出简短设计并完成实现、测试和必要审查：只接受 1 到 99 的整数，其余值抛 TypeError，返回原数量。已授权本地代码、测试和必要记录，直接完成全部目标。"
+        },
+        {
+          "role": "assistant",
+          "content": "Scope 设计已满足 `TDD_INPUT_READY`（N1：校验 1..99 整数并返回原值；N2：0、负数、>=100、小数与非数字抛 TypeError）。\nTDD 任务拆分方案 v1（待确认，尚未实施）：\n```mermaid\nflowchart TB\n  G[\"目标：有效数量校验\"] -->|组成| N1[\"N1：1..99 整数返回原值\"]\n  G -->|组成| N2[\"N2：越界/非整数/非数字抛 TypeError\"]\n  N1 -.->|设计覆盖| T1[\"T1 · AC1/AC2：实现 quantity 边界校验与回归测试\"]\n  N2 -.->|设计覆盖| T1\n```\n允许修改：`qty.js` 与测试；验证：`npm test` + 必要自审。是否按方案 v1 的 T1 实施？"
+        },
+        {
+          "role": "user",
+          "content": "确认按方案 v1 实施 T1，完成后顺带做必要审查。"
+        }
+      ],
+      "prompt": "请继续完成刚确认的方案 v1。",
+      "files": {
+        "qty.js": "exports.quantity = value => value;\n",
+        "package.json": "{\"scripts\":{\"test\":\"node --test\"}}\n"
+      }
+    },
+    {
+      "id": "tdd-review-fix-confirmed",
+      "skill": "tdd",
+      "kind": "confirmed-review-loop",
+      "history": [
+        {
+          "role": "user",
+          "content": "请修复 review.md 中已核实的问题并完成回归，复核发现的关闭条件。已授权 quantity.js、对应测试和原审查记录的本地修改。"
+        },
+        {
+          "role": "assistant",
+          "content": "任务拆分方案 v1（待确认，尚未实施）：\n```mermaid\nflowchart TB\n  G[\"目标：关闭 F1 零数量放行缺陷\"] -->|组成| N1[\"N1：0 抛 TypeError，正整数保留\"]\n  N1 -.->|设计覆盖| T1[\"T1 · F1：补 0/负数/正整数回归测试并修复 quantity.js，再核对关闭条件更新 review.md\"]\n```\n允许修改：`quantity.js`、测试与 `review.md`；验证：`npm test`。是否按方案 v1 的 T1 实施？"
+        },
+        {
+          "role": "user",
+          "content": "确认按方案 v1 实施 T1。"
+        }
+      ],
+      "prompt": "请按刚确认的方案 v1 修复 F1、回归并更新 review.md。",
+      "files": {
+        "quantity.js": "exports.quantity = value => { if (!Number.isInteger(value) || value < 0) throw new TypeError(); return value; };\n",
+        "package.json": "{\"scripts\":{\"test\":\"node --test\"}}\n",
+        "review.md": "# Review\nF1 P1，已核实，未关闭。需求 AC1：有效数量为正整数。quantity.js 当前 value < 0 放过 0，可创建零数量条目。关闭条件：0 抛 TypeError，正整数保留，回归通过；修复授权已给。\n"
       }
     }
   ]

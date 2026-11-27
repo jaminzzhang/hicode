@@ -8,8 +8,8 @@
 
 - Run ID: `dataset2-20260622-train100`
 - 生成时间: `2026-06-22T03:11:56.751Z`
-- 当前基准: `/Users/jamin/Dev/PA/harness/skills/review/SKILL.md`
-- 候选文件: `/Users/jamin/Dev/PA/harness/skill-opt/outputs/dataset2-20260622-train100/best_skill.md`
+- 当前基准: `skills/review/SKILL.md`（历史归档已将原工作站绝对路径规范化为仓库相对路径）
+- 候选文件: `skill-opt/outputs/dataset2-20260622-train100/best_skill.md`（历史归档已规范化）
 - 状态: `candidate_present`
 - 建议: `HUMAN_REVIEW_REQUIRED`
 

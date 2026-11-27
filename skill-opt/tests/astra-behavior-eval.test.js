@@ -118,3 +118,17 @@ test('failed execution cannot receive a semantic pass', (t) => {
   executeJob(job,{invoke:()=>({status:1,stdout:'',stderr:'synthetic offline'})});
   assert.throws(() => recordReview(job,{reviewer:'operator',verdict:'PASS',evidence:['claimed success']}),/not semantically evaluable/);
 });
+
+test('suite v3 covers 29 cases including TDD pre-confirmation, partial and confirmed continuation', (t) => {
+  const suite = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/astra-behavior-cases.json'), 'utf8'));
+  assert.equal(suite.version, 3);
+  assert.equal(suite.cases.length, 29);
+  for (const id of ['tdd-behavior-confirmed', 'tdd-multiple-behaviors-partial', 'tdd-multiple-behaviors-confirmed', 'scope-chain-confirmed', 'tdd-review-fix-confirmed']) {
+    const item = suite.cases.find((c) => c.id === id);
+    assert.ok(item && Array.isArray(item.history) && item.history.length >= 2, `missing confirmed history case: ${id}`);
+  }
+  const { root, manifest } = prepare({ caseId: 'tdd-multiple-behaviors-partial', variants: ['candidate'] });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const prompt = fs.readFileSync(path.join(manifest.jobs[0].directory, 'prompt.txt'), 'utf8');
+  assert.match(prompt, /先只确认方案 v1 的 T1/);
+});

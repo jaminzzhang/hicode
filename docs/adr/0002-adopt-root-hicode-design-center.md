@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Partially superseded — 仓库根目录作为 hicode 设计中心与单一源资产中心的决策继续有效；文中旧 Skill 名单（`skills/hicode` 已改为 `skills/hi` 并新增 `init`）、`references/` 支撑目录、仅限 Claude Code 的根目录与安装器边界已由 [ADR 0003](./0003-simplify-hicode-reference-assets-and-direct-skills.md)、[V3 计划](../V3_IMPLEMENTATION_PLAN.md) 与 [本轮框架优化计划](../HARNESS_IMPROVEMENT_PLAN.md) 接续替代。下文保留原始决策正文。
 
 ## Context
 

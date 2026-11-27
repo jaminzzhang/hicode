@@ -24,6 +24,8 @@ node skill-opt/scripts/evaluate-review-output.js <item.json|items.jsonl> <output
 
 输出包含原样例 `JSON.stringify(item)` 和报告 UTF-8 文本的 SHA-256、`contract_pass`、`semantic_status`、`candidate_findings`、`matched_findings`、`missed_findings`、正式字段、结构化发现及失败原因。字节或 JSON 键顺序变化会使旧复核失效，需重新复核。
 
+SkillOpt 适配器使用自定义评分器时，会用内置 v2 评估器重新检查当前样例与报告。只有来自可信独立复核渠道的 `VERIFIED` 结果，且版本、样例 ID、两份 SHA-256 和报告契约均与本次检查一致，才可计入正向奖励。旧版结果和不匹配的结果保留在 `diagnostic_evaluation` 中供排查。
+
 ## 独立语义复核
 
 复核文件由评测操作者从可信人工或独立评审渠道提供，不得从目标模型报告中提取。先运行一次评估取得哈希，再由独立评审阅读原始样例、报告、预期发现及全部额外发现，生成：

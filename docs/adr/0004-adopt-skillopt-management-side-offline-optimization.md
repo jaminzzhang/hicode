@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Partially superseded — SkillOpt 仅作管理侧离线评估优化、不进入运行/安装资产及候选必须人工审查采纳的边界继续有效；文中“以规则评分为 validation-gate 基础、LLM 复核可选”及首版直接自动训练口径已由评估器 v2（确定性契约检查 + 绑定哈希的独立语义复核；未复核无正奖励，实训入口暂返退出码 2）与 Astra 行为评测接续替代，详见 [EVALUATOR_SPEC.md](../../skill-opt/docs/EVALUATOR_SPEC.md) 与 [ASTRA_BEHAVIOR_EVAL.md](../../skill-opt/docs/ASTRA_BEHAVIOR_EVAL.md)。下文保留原始决策正文。
 
 ## Context
 

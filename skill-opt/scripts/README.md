@@ -2,12 +2,12 @@
 
 ## 定位
 
-本目录用于放置 SkillOpt 管理侧离线评估优化脚本。当前执行链路已收敛为基于 SkillOpt CLI 的 `hicode_review` train/eval：本地 JSONL 数据集校验、规则 evaluator、SkillOpt adapter、训练 wrapper、候选 `best_skill.md` 差异摘要和 held-out eval。训练只产出候选与验证摘要，不自动采纳候选。
+本目录用于放置 SkillOpt 与行为评测的管理侧离线脚本。与 hicode 运行 Skill 存在冲突时，一律以 hicode 现行 Skill 为准。当前以评估器 v2（确定性报告契约 + 独立语义复核绑定）和 29 例隔离 Astra 行为夹具为准；在逐报告独立语义复核接入前，`run-review-train.py` 仅保留 `--dry-run` 接线校验，非 `--dry-run` 直接退出码 `2`，报告采集通过 `run-review-skillopt-eval.py` 执行。
 
 ## 当前脚本
 
-1. `review-dataset.js`：解析 JSONL、校验 `hicode_review` 样例 schema、split 覆盖和明显密钥模式。
-2. `validate-review-dataset.js`：命令行数据集校验入口。
+1. `review-dataset.js`：解析 JSONL、校验 `hicode_review` 样例 schema、明显密钥模式，支持默认 `golden` 严格覆盖校验与 `public-corpus` 真实分布及 PR 重叠诊断。
+2. `validate-review-dataset.js`：命令行数据集校验入口（支持 `--profile golden|public-corpus`）。
 3. `review-evaluator.js`：对保存的 Review 输出执行本地规则判分。
 4. `evaluate-review-output.js`：命令行 Review 输出评分入口。
 5. `review-candidate.js`：比较当前 `skills/review/SKILL.md` 与候选 `best_skill.md`，生成风险摘要。
@@ -16,7 +16,8 @@
 8. `run-review-skillopt-eval.py`：SkillOpt eval wrapper，注册本地 adapter 后调用 SkillOpt eval CLI。
 9. `run-review-train-deepseek.sh`：DeepSeek/OpenAI-compatible shell wrapper，按 SkillOpt 官方 `.env` 处理方式加载 `AZURE_OPENAI_*` 配置后启动训练。
 10. `python/hicode_review_skillopt/`：SkillOpt adapter、数据读取、split 生成、prompt 拼接、评分映射和 prompt fallback；复用 Node evaluator，把 `hard_pass`/`score` 映射为 SkillOpt `hard`/`soft`。
-11. `astra-behavior-eval.js`：24 个虚构工作流场景，准备与执行分离；绑定 Skill、夹具、运行产物和独立复核。边界与用法见 [ASTRA_BEHAVIOR_EVAL.md](../docs/ASTRA_BEHAVIOR_EVAL.md)。
+11. `astra-behavior-eval.js`：29 个虚构工作流场景（含 TDD 确认前停顿、部分确认与确认后接续），准备与执行分离；绑定 Skill、夹具、运行产物和独立复核。边界与用法见 [ASTRA_BEHAVIOR_EVAL.md](../docs/ASTRA_BEHAVIOR_EVAL.md)。
+12. `build-review-dataset2.js` 与 `review-dataset2-transform.js`：从公开 GitHub PR review comments 构造或离线重归一化 `skill-opt/data/review-dataset2/` 弱标注语料，并输出真实覆盖缺口与 PR 重叠清单（不做伪造补标）。
 
 ## P4B 候选摘要约定
 
@@ -42,16 +43,18 @@ skill-opt/docs/runs/<run-id>-candidate.md
 
 ## SkillOpt train runner
 
-默认训练入口：
-
-```bash
-bash skill-opt/scripts/run-review-train-deepseek.sh --run-id <run-id>
-```
+当前状态：在接入逐报告独立语义复核前，不带 `--dry-run` 的训练入口会直接返回退出码 2（避免以未复核的全零奖励驱动优化）；`--dry-run` 保留用于校验配置、split 生成与参数拼接。
 
 dry-run wiring 检查：
 
 ```bash
 bash skill-opt/scripts/run-review-train-deepseek.sh --run-id <run-id> --dry-run
+```
+
+后续接入独立语义复核后的训练入口：
+
+```bash
+bash skill-opt/scripts/run-review-train-deepseek.sh --run-id <run-id>
 ```
 
 训练 wrapper 会：

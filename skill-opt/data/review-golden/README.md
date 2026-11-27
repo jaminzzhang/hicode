@@ -4,7 +4,7 @@
 
 本目录保存人工构造、脱敏的 `hicode_review` JSONL 样例，用于 SkillOpt 离线评估、runner/adapter 验证和后续训练优化。
 
-当前样例基于 `docs/references/TECHNICAL_ANALYSIS.md` 抽象出的金融/保险理赔系统风险面设计，包括理赔金额、状态流转、财务结算、外部接口、RocketMQ、PBS 批处理、MyBatis/OceanBase、DDL/DML、JSP 权限过滤链和客户信息脱敏。
+当前样例基于金融/保险理赔系统常见风险面人工抽象设计（历史分析原稿不在本仓库运行或管理文档中维护），包括理赔金额、状态流转、财务结算、外部接口、RocketMQ、PBS 批处理、MyBatis/OceanBase、DDL/DML、JSP 权限过滤链和客户信息脱敏。
 
 ## 文件
 

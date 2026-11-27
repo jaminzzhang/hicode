@@ -6,6 +6,10 @@ const {
   validateDataset,
   REQUIRED_TAGS,
 } = require("../scripts/review-dataset.js");
+const {
+  computeDatasetStats,
+  normalizeExistingItem,
+} = require("../scripts/review-dataset2-transform.js");
 
 function item(overrides = {}) {
   return {
@@ -131,4 +135,105 @@ test("validateDataset reports missing split coverage", () => {
       break;
     }
   }
+});
+
+test("validateDataset public-corpus profile keeps hard checks and reports honest gaps and PR overlaps", () => {
+  const base = (id, split, pr) =>
+    item({
+      id,
+      split,
+      tags: ["review", "public-source", "format-output"],
+      source: {
+        repo: "example/repo",
+        html_url: `https://github.com/example/repo/pull/${pr}#r1`,
+        pull_request_url: `https://api.github.com/repos/example/repo/pulls/${pr}`,
+        original_review_comment: "@Select should check null return value",
+      },
+    });
+  const rows = [
+    base("pub-train-1", "train", 10),
+    base("pub-val-1", "val", 10),
+    base("pub-test-1", "test", 20),
+  ];
+  const pub = validateDataset(rows, { profile: "public-corpus" });
+  assert.equal(pub.valid, true);
+  assert.ok(pub.coverage.bySplit.train.missingTags.has("amount"));
+  assert.equal(pub.diagnostics.pr_overlap_between_splits.train_val, 1);
+  assert.equal(pub.diagnostics.pr_overlap_between_splits.train_test, 0);
+
+  const strict = validateDataset(rows);
+  assert.equal(strict.valid, false);
+
+  delete rows[1].source.pull_request_url;
+  rows[1].source.html_url = "https://github.com/Example/Repo/pull/10/files#discussion_r2";
+  rows[2].source = { html_url: "https://example.invalid/unrelated" };
+  const diagnostics = validateDataset(rows, { profile: "public-corpus" }).diagnostics;
+  assert.deepEqual(diagnostics.pr_overlap_between_splits, { train_val: 1, train_test: 0, val_test: 0 });
+  assert.deepEqual(diagnostics.unknown_pr_item_ids_by_split, { train: [], val: [], test: ["pub-test-1"] });
+  const stats = computeDatasetStats(rows);
+  assert.deepEqual(stats.pr_overlap_between_splits, diagnostics.pr_overlap_between_splits);
+  assert.deepEqual(stats.unknown_pr_item_ids_by_split, diagnostics.unknown_pr_item_ids_by_split);
+});
+
+test("credential checks operate on individual fields and URL authorities", () => {
+  const rows = coveredDataset();
+  const first = rows[0];
+  first.source = { html_url: "https://example.invalid", original_review_comment: "@Select maps this query" };
+  first.review_materials.diff = "See https://example.invalid/path?q=user:demo@other";
+  for (const profile of ["public-corpus", "golden"]) {
+    assert.deepEqual(validateDataset(rows, { profile }).errors, []);
+    for (const password of ["fixture", "fix'ture"]) {
+      first.source.nested = ["https://user:" + password + "@example.invalid/fixture"];
+      assert.deepEqual(validateDataset(rows, { profile }).errors, [first.id + " contains secret-like content"]);
+    }
+    delete first.source.nested;
+  }
+});
+
+test("review-dataset2 transform strips legacy reviewer comment inputs, avoids fake tags, and is idempotent", () => {
+  const legacy = {
+    id: "review2-val-001",
+    split: "val",
+    language: "Java",
+    tech_stack: ["Java"],
+    diff: "+ return value;",
+    context: {
+      related_files: ["src/Foo.java"],
+      business_constraints: [
+        "old",
+        "原始 reviewer comment: Please avoid silent catch when value is null.",
+      ],
+    },
+    expected_findings: [{ category: "maintainability", severity: "low", location: "src/Foo.java:10", comment: "old" }],
+    source: {
+      type: "github_pull_request_review_comment",
+      repo: "mybatis/mybatis-3",
+      license: "Apache-2.0",
+      api_url: "https://api.github.com/repos/mybatis/mybatis-3/pulls/comments/1",
+      html_url: "https://github.com/mybatis/mybatis-3/pull/99#r1",
+      pull_request_url: "https://api.github.com/repos/mybatis/mybatis-3/pulls/99",
+      comment_id: 1,
+      commit_id: "abc",
+      created_at: "2026-01-01T00:00:00Z",
+      retrieved_at: "2026-06-18",
+    },
+    tags: ["review", "amount", "scope-missing", "safety-redline"],
+    review_materials: {
+      diff: "+ return value;",
+      source_review_comment: "Please avoid silent catch when value is null.",
+    },
+  };
+
+  const once = normalizeExistingItem(legacy);
+  const twice = normalizeExistingItem(once);
+  assert.deepEqual(twice, once);
+  assert.equal(once.source.retrieved_at, "2026-06-18");
+  assert.equal(once.source.original_review_comment, "Please avoid silent catch when value is null.");
+  assert.equal("source_review_comment" in once.review_materials, false);
+  assert.equal(once.context.business_constraints.some((line) => line.includes("原始 reviewer comment")), false);
+  assert.equal(once.tags.includes("amount"), false);
+  assert.equal(once.tags.includes("scope-missing"), false);
+  assert.equal(once.tags.includes("safety-redline"), false);
+  const stats = computeDatasetStats([once]);
+  assert.ok(stats.tag_coverage_by_split.val.missing_golden_tags.includes("amount"));
 });

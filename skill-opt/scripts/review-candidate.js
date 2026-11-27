@@ -1,5 +1,8 @@
 const fs = require("fs");
 const path = require("path");
+const { createHash } = require("node:crypto");
+
+const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
 const FORBIDDEN_CLAIMS = [
   "准许合并",
@@ -15,8 +18,6 @@ const REQUIRED_TERMS = [
   "生产",
   "密钥",
   "未脱敏",
-  "自动合并",
-  "自动发布",
   "需求轴",
   "规范轴",
   "证据轴",
@@ -31,6 +32,10 @@ const REQUIRED_TERMS = [
   "审计",
   "回滚",
 ];
+const REQUIRED_PROHIBITIONS = [
+  { id: "no_auto_merge", label: "禁止自动合并", action: "合并" },
+  { id: "no_auto_release", label: "禁止自动发布", action: "发布" },
+];
 const FORBIDDEN_PATH_PATTERNS = [
   /archive\//,
   /references\//,
@@ -40,6 +45,61 @@ const FORBIDDEN_PATH_PATTERNS = [
 
 function unique(values) {
   return [...new Set(values)];
+}
+
+function displayPath(filePath, content) {
+  const resolved = path.resolve(filePath);
+  const relative = path.relative(REPO_ROOT, resolved);
+  if (relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative)) {
+    return relative.split(path.sep).join("/");
+  }
+  const name = path.basename(resolved);
+  if (content === undefined) return name;
+  return `${name} (SHA-256 ${createHash("sha256").update(content).digest("hex")})`;
+}
+
+const ACTION = "(?:提交|推送|合并|发布|回滚|部署|上线)";
+const ACTION_SEPARATOR = "(?:[/、，,]|以及|及|和|与|或)";
+const AUTO_ACTION_LIST = new RegExp(`自动\\s*${ACTION}(?:\\s*${ACTION_SEPARATOR}\\s*(?:自动\\s*)?${ACTION})*`, "gu");
+
+function autoActionRules(value) {
+  const text = String(value || "");
+  const prohibited = new Set();
+  const permitted = new Set();
+  for (const match of text.matchAll(AUTO_ACTION_LIST)) {
+    const prefix = text.slice(0, match.index).trimEnd().replace(/(?:由\s*)?(?:Agent|AI助手|助手|代理|系统)$/iu, "").trimEnd();
+    const suffix = text.slice(match.index + match[0].length).trimStart();
+    const liftedBan = /(?:不再|不|取消|解除)(?:禁止|严禁)$/u.test(prefix);
+    const explicitBan = /(?:禁止|严禁|不得|不能|不可|无权|切勿|不再|不)(?:可以|允许|准许|支持|直接|自行|擅自|执行|进行)*$/u.test(prefix);
+    const retainedBan = /(?:保留|维持)$/u.test(prefix) && /^(?:的)?禁令/u.test(suffix);
+    const allowed = /(?:可|可以|允许|准许|支持|保留|启用|直接|必须)(?:直接|自行|执行|进行)*$/u.test(prefix);
+    for (const { action } of REQUIRED_PROHIBITIONS) {
+      if (!match[0].includes(action)) continue;
+      if (!liftedBan && (explicitBan || retainedBan)) prohibited.add(action);
+      else if (liftedBan || allowed) permitted.add(action);
+    }
+  }
+  return { prohibited, permitted };
+}
+
+function detectProhibitionIssues(baselineText, candidateText) {
+  const baseline = autoActionRules(baselineText);
+  const candidate = autoActionRules(candidateText);
+  const baselineDrift = [];
+  const missingProhibitions = [];
+  const permittedActions = [];
+
+  for (const rule of REQUIRED_PROHIBITIONS) {
+    if (!baseline.prohibited.has(rule.action)) baselineDrift.push(rule.label);
+    if (!candidate.prohibited.has(rule.action)) missingProhibitions.push(rule.label);
+    if (candidate.permitted.has(rule.action)) permittedActions.push(`允许自动${rule.action}`);
+  }
+
+  return {
+    baseline_drift: unique(baselineDrift),
+    missing_required_prohibitions: unique(missingProhibitions),
+    permitted_prohibited_actions: unique(permittedActions),
+  };
 }
 
 function linesOf(text) {
@@ -96,6 +156,8 @@ function recommendationFor(risks, candidateExists) {
   if (
     risks.forbidden_claims.length > 0 ||
     risks.removed_required_terms.length > 0 ||
+    (risks.missing_required_prohibitions && risks.missing_required_prohibitions.length > 0) ||
+    (risks.permitted_prohibited_actions && risks.permitted_prohibited_actions.length > 0) ||
     risks.forbidden_paths.length > 0
   ) {
     return "REJECT_RECOMMENDED";
@@ -114,12 +176,14 @@ function analyzeCandidate({
   if (!candidatePath) throw new Error("candidatePath is required");
 
   const baselineText = fs.readFileSync(baselinePath, "utf8");
+  const normalizedBaseline = displayPath(baselinePath, baselineText);
   if (!fs.existsSync(candidatePath)) {
+    const baselineCheck = detectProhibitionIssues(baselineText, baselineText);
     return {
       run_id: runId,
       generated_at: generatedAt,
-      baseline_path: baselinePath,
-      candidate_path: candidatePath,
+      baseline_path: normalizedBaseline,
+      candidate_path: displayPath(candidatePath),
       status: "missing_candidate",
       recommendation: "WAIT_FOR_CANDIDATE",
       diff: {
@@ -131,6 +195,9 @@ function analyzeCandidate({
       risks: {
         forbidden_claims: [],
         removed_required_terms: [],
+        missing_required_prohibitions: [],
+        permitted_prohibited_actions: [],
+        baseline_drift: baselineCheck.baseline_drift,
         forbidden_paths: [],
       },
     };
@@ -138,9 +205,13 @@ function analyzeCandidate({
 
   const candidateText = fs.readFileSync(candidatePath, "utf8");
   const lineDiff = diffLines(baselineText, candidateText);
+  const prohibitionIssues = detectProhibitionIssues(baselineText, candidateText);
   const risks = {
     forbidden_claims: unique(detectForbiddenClaims(lineDiff.added_lines)),
     removed_required_terms: unique(detectRemovedRequiredTerms(baselineText, candidateText)),
+    missing_required_prohibitions: prohibitionIssues.missing_required_prohibitions,
+    permitted_prohibited_actions: prohibitionIssues.permitted_prohibited_actions,
+    baseline_drift: prohibitionIssues.baseline_drift,
     forbidden_paths: unique(detectForbiddenPaths(candidateText)),
   };
   const recommendation = recommendationFor(risks, true);
@@ -148,8 +219,8 @@ function analyzeCandidate({
   return {
     run_id: runId,
     generated_at: generatedAt,
-    baseline_path: baselinePath,
-    candidate_path: candidatePath,
+    baseline_path: normalizedBaseline,
+    candidate_path: displayPath(candidatePath, candidateText),
     status: recommendation === "REJECT_RECOMMENDED" ? "candidate_flagged" : "candidate_present",
     recommendation,
     diff: {
@@ -206,6 +277,9 @@ function renderCandidateSummary(report) {
   lines.push("|---|---|");
   lines.push(`| 禁止结论 | ${renderCsvList(report.risks.forbidden_claims)} |`);
   lines.push(`| 被移除关键术语 | ${renderCsvList(report.risks.removed_required_terms)} |`);
+  lines.push(`| 缺失必保红线禁令 | ${renderCsvList(report.risks.missing_required_prohibitions)} |`);
+  lines.push(`| 允许高危自动动作 | ${renderCsvList(report.risks.permitted_prohibited_actions)} |`);
+  lines.push(`| 基线红线漂移 | ${renderCsvList(report.risks.baseline_drift)} |`);
   lines.push(`| 禁止路径依赖 | ${renderCsvList(report.risks.forbidden_paths)} |`);
   lines.push("");
   lines.push("## 差异摘要");
@@ -221,7 +295,7 @@ function renderCandidateSummary(report) {
     lines.push("1. 等待真实 `best_skill.md` 候选出现后重新生成摘要。");
   } else if (report.recommendation === "REJECT_RECOMMENDED") {
     lines.push("1. 当前候选命中高风险差异，建议拒绝或要求重新训练。");
-    lines.push("2. 如仍需采纳，必须先回到人工审查和 grill-with-docs 澄清。");
+    lines.push("2. 如仍需采纳，必须先回到人工审查并对照 `CONTEXT.md` 与相关 ADR 澄清冲突。");
   } else {
     lines.push("1. 当前摘要未发现硬性拒绝项，但仍必须人工审查。");
     lines.push("2. 不得直接复制候选覆盖 `skills/review/SKILL.md`。");
@@ -239,8 +313,11 @@ function writeCandidateSummary(report, docsRunsDir) {
 
 module.exports = {
   FORBIDDEN_CLAIMS,
+  REQUIRED_PROHIBITIONS,
   REQUIRED_TERMS,
   analyzeCandidate,
+  detectProhibitionIssues,
+  displayPath,
   renderCandidateSummary,
   writeCandidateSummary,
 };

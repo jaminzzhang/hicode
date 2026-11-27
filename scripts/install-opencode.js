@@ -1,20 +1,10 @@
 #!/usr/bin/env node
 const fs = require("fs");
 const path = require("path");
-const { rewriteSkillLinks } = require("./install-skill-links");
+const { AGENT_NAMES: agentNames, SKILL_NAMES: skillNames, copyDir } = require("./install-constants");
+const { rewriteAgentReferences, rewriteSkillLinks } = require("./install-skill-links");
 
 const [, , mode, root, skillsOut, agentsOut] = process.argv;
-const skillNames = ["hi", "init", "scope", "tdd", "review", "release"];
-const agentNames = [
-  "requirement-reviewer",
-  "coding-planner",
-  "tdd-guide",
-  "coding-assistant",
-  "code-reviewer",
-  "security-reviewer",
-  "java-reviewer",
-  "release-reviewer",
-];
 
 function assertSafeOwnedTarget(target, allowedPrefix) {
   const base = path.basename(target);
@@ -34,19 +24,6 @@ function removePath(target, expectedBase) {
     throw new Error(`Refusing to remove non-hicode target: ${target}`);
   }
   fs.rmSync(target, { recursive: true, force: true });
-}
-
-function copyDir(src, dest) {
-  fs.mkdirSync(dest, { recursive: true });
-  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    const srcPath = path.join(src, entry.name);
-    const destPath = path.join(dest, entry.name);
-    if (entry.isDirectory()) {
-      copyDir(srcPath, destPath);
-    } else if (entry.isFile()) {
-      fs.copyFileSync(srcPath, destPath);
-    }
-  }
 }
 
 function upsertFrontmatterName(content, name) {
@@ -89,7 +66,7 @@ function transformAgentContent(content) {
       path.join(skillsOut, `hicode-${skill}/SKILL.md`)
     );
   }
-  return next;
+  return rewriteAgentReferences(next, "hicode-");
 }
 
 function install() {
@@ -97,7 +74,7 @@ function install() {
     const dest = path.join(skillsOut, `hicode-${skill}`);
     resetTarget(dest, "hicode");
     copyDir(path.join(root, "skills", skill), dest);
-    rewriteSkillLinks(dest, skillNames);
+    rewriteSkillLinks(dest, skillNames, "hicode-");
     const skillPath = path.join(dest, "SKILL.md");
     fs.writeFileSync(
       skillPath,

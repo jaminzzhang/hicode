@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Partially superseded — 直接执行型 Skill、轻量 Init（不复制 `.hicode/`）与 `archive/` 隔离边界继续有效；文中 `skills/hicode` 命名及 `references/{rules,templates,hooks}` 三类支撑目录已进一步收敛（通用工程规则与条件资源/模板平铺迁入 `skills/`，Hook 仅在根目录 `hooks/README.md` 保留暂未支持状态，`references/` 目录已删除），接续依据见 [V3 计划](../V3_IMPLEMENTATION_PLAN.md) 与 [本轮框架优化计划](../HARNESS_IMPROVEMENT_PLAN.md)。下文保留原始决策正文。
 
 ## Context
 

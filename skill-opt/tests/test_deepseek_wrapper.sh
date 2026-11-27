@@ -10,6 +10,7 @@ SCRIPT="skill-opt/scripts/run-review-train-deepseek.sh"
 bash -n "$SCRIPT"
 
 tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
 cat >"$tmp/official.env" <<'ENV'
 AZURE_OPENAI_ENDPOINT=https://official.example.test/v1
 AZURE_OPENAI_API_KEY=fake-test-key
@@ -20,8 +21,10 @@ DEEPSEEK_BASE_URL=https://deepseek.example.test/v1
 UNRELATED_SECRET=must-not-be-loaded
 ENV
 
-HICODE_SKILLOPT_ENV_FILE="$tmp/official.env" \
-  bash "$SCRIPT" --run-id deepseek-wrapper-official-dry-run --outputs-root "$tmp/outputs" --dry-run >/dev/null
+output="$(
+  HICODE_SKILLOPT_ENV_FILE="$tmp/official.env" \
+    bash "$SCRIPT" --run-id deepseek-wrapper-official-dry-run --outputs-root "$tmp/outputs" --dry-run 2>&1
+)"
 
 [ -f "$tmp/outputs/deepseek-wrapper-official-dry-run/split/train/items.json" ]
 [ -f "$tmp/outputs/deepseek-wrapper-official-dry-run/train-dry-run.json" ]
@@ -29,14 +32,16 @@ HICODE_SKILLOPT_ENV_FILE="$tmp/official.env" \
 
 node -e "
 const fs = require('fs');
-const data = JSON.parse(fs.readFileSync('$tmp/outputs/deepseek-wrapper-official-dry-run/train-dry-run.json', 'utf8'));
+const dryRunText = fs.readFileSync('$tmp/outputs/deepseek-wrapper-official-dry-run/train-dry-run.json', 'utf8');
+if (dryRunText.includes('fake-test-key') || dryRunText.includes('must-not-be-loaded')) process.exit(1);
+const data = JSON.parse(dryRunText);
 if (!data.skillopt_args.includes('--target_model')) process.exit(1);
 const targetModel = data.skillopt_args[data.skillopt_args.indexOf('--target_model') + 1];
 if (targetModel !== 'deepseek-v4-flash') process.exit(1);
 if (!data.skillopt_args.includes('env.split_dir=$tmp/outputs/deepseek-wrapper-official-dry-run/split')) process.exit(1);
 "
 
-if env | rg 'UNRELATED_SECRET=must-not-be-loaded' >/dev/null; then
-  echo "wrapper leaked env file variable into parent environment" >&2
+if printf '%s\n' "$output" | grep -qE 'fake-test-key|must-not-be-loaded'; then
+  echo "wrapper leaked secret value to stdout/stderr" >&2
   exit 1
 fi

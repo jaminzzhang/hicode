@@ -3,16 +3,10 @@
 
 const fs = require("fs");
 const path = require("path");
+const { SKILL_NAMES } = require("./install-constants");
 
 const regressionPath = "docs/HICODE_SKILL_TRIGGER_REGRESSION.md";
-const skills = [
-  { name: "hi", route: "hi" },
-  { name: "init", route: "hicode:init" },
-  { name: "scope", route: "hicode:scope" },
-  { name: "tdd", route: "hicode:tdd" },
-  { name: "review", route: "hicode:review" },
-  { name: "release", route: "hicode:release" },
-];
+const skills = SKILL_NAMES.map((name) => ({ name, route: name === "hi" ? "hi" : `hicode:${name}` }));
 
 const requiredSections = {
   SHOULD_TRIGGER: 5,

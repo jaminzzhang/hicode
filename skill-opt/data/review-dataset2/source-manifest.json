@@ -144,7 +144,6 @@
       "domain": "认证与权限"
     }
   ],
-  "normalized_at": "2026-06-18T08:50:44.188Z",
   "category_counts": {
     "security": 6,
     "maintainability": 24,
@@ -155,5 +154,98 @@
     "test_gap": 19,
     "cache_lock": 2,
     "java_spring": 12
+  },
+  "category_counts_by_split": {
+    "train": {
+      "security": 5,
+      "maintainability": 12,
+      "idempotency": 106,
+      "transaction_consistency": 21,
+      "exception_handling": 20,
+      "sql": 13,
+      "test_gap": 2,
+      "cache_lock": 1
+    },
+    "val": {
+      "maintainability": 12,
+      "sql": 16,
+      "test_gap": 13,
+      "exception_handling": 14,
+      "cache_lock": 1,
+      "transaction_consistency": 2,
+      "idempotency": 2
+    },
+    "test": {
+      "sql": 19,
+      "exception_handling": 19,
+      "idempotency": 3,
+      "transaction_consistency": 2,
+      "test_gap": 4,
+      "java_spring": 12,
+      "security": 1
+    }
+  },
+  "tag_coverage_by_split": {
+    "train": {
+      "tags": [
+        "evidence-gap",
+        "format-output",
+        "idempotency",
+        "java-spring",
+        "public-source",
+        "review",
+        "safety-redline",
+        "sql-config-script",
+        "state"
+      ],
+      "missing_golden_tags": [
+        "amount",
+        "scope-missing"
+      ]
+    },
+    "val": {
+      "tags": [
+        "evidence-gap",
+        "format-output",
+        "idempotency",
+        "java-spring",
+        "public-source",
+        "review",
+        "sql-config-script",
+        "state"
+      ],
+      "missing_golden_tags": [
+        "amount",
+        "safety-redline",
+        "scope-missing"
+      ]
+    },
+    "test": {
+      "tags": [
+        "evidence-gap",
+        "format-output",
+        "idempotency",
+        "java-spring",
+        "public-source",
+        "review",
+        "safety-redline",
+        "sql-config-script",
+        "state"
+      ],
+      "missing_golden_tags": [
+        "amount",
+        "scope-missing"
+      ]
+    }
+  },
+  "pr_overlap_between_splits": {
+    "train_val": 1,
+    "train_test": 0,
+    "val_test": 2
+  },
+  "unknown_pr_item_ids_by_split": {
+    "train": [],
+    "val": [],
+    "test": []
   }
 }

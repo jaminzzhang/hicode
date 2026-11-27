@@ -29,6 +29,7 @@ test('export produces eight roles with bound Skill paths and inherited model', (
     assert.doesNotMatch(instruction, /\.\.\/skills\//);
     if (!file.endsWith('hicode-coding-assistant.toml')) assert.match(text, /^sandbox_mode = "read-only"$/m);
     else assert.doesNotMatch(text, /^sandbox_mode = /m);
+    if (file.endsWith('hicode-tdd-guide.toml')) assert.ok(instruction.includes('`hicode-coding-assistant`'));
   }
 });
 test('dry run creates no output; repeated identical export is unchanged', (t) => {

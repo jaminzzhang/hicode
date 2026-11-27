@@ -6,7 +6,7 @@
 
 hicode 面向多类型软件系统研发，采用通用研发核心与可组合的专项增强，覆盖 Web/客户端、后端服务、数据、AI、SDK/CLI、游戏/实时交互及高严谨业务系统。按模块特征和失败影响选择设计、测试、评审与发布证据；金融、保险和关键权益保障是 hicode 的特色能力，贯穿领域规则、金额精度、一致性、审计与恢复验证。具体选择与扩展见 [系统特征指南](skills/hi/system-profiles.md)。
 
-Claude Code 通过 plugin marketplace 安装；OpenCode 通过 `install.sh --opencode` 把 hicode 的 agents 和 skills 转换复制到 OpenCode 用户级或项目级目录；Codex 通过 `install.sh --codex` 把 hicode 作为 `.codex-plugin` plugin bundle 写入本地 marketplace 并执行 `codex plugin add`；**Moss** 通过 `node scripts/install.js --moss` 安装到 Moss 的 learned-skills 目录。
+Claude Code 通过 plugin marketplace 安装；OpenCode 通过 `install.sh --opencode` 把 hicode 的 agents 和 skills 转换复制到 OpenCode 用户级或项目级目录；Codex 通过 `install.sh --codex` 把 hicode 作为 `.codex-plugin` plugin bundle 写入本地 marketplace 并执行 `codex plugin add`；**Moss** 通过 `./install.sh --moss`、`pwsh ./install.ps1 -Moss` 或 `node scripts/install.js --moss` 安装到 Moss 的 learned-skills 目录。
 
 本 plugin 安装动作不执行目标项目初始化，不扫描代码，不生成 `CLAUDE.md`、`AGENTS.md` 或项目本地运行目录。
 
@@ -25,8 +25,17 @@ Claude Code 通过 plugin marketplace 安装；OpenCode 通过 `install.sh --ope
 ├── install.ps1
 ├── scripts/
 │   ├── install.js
+│   ├── install-constants.js
+│   ├── install-cli.js
+│   ├── install-moss.js
+│   ├── install-moss-utils.js
 │   ├── install-codex.js
-│   └── install-opencode.js
+│   ├── install-opencode.js
+│   ├── install-skill-links.js
+│   ├── export-codex-agents.js
+│   ├── health-check.sh
+│   ├── check-skill-resources.js
+│   └── check-skill-trigger-regression.js
 ├── .claude-plugin/
 │   ├── marketplace.json
 │   └── plugin.json
@@ -159,7 +168,7 @@ Codex 的八个原生子 Agent 可另行导出；默认安装仍只安装 Skills
 node scripts/export-codex-agents.js --output-dir /absolute/project/.codex/agents --skills-dir /absolute/project/plugins/hicode/skills --dry-run
 ```
 
-核对路径后去掉 `--dry-run` 生成 TOML。七个评审/规划角色声明只读，`coding-assistant` 继承父任务权限；全部继承模型。详情见 [Agent 说明](agents/README.md)。
+核对路径后去掉 `--dry-run` 生成 TOML。七个评审/规划角色声明只读，`coding-assistant` 继承父任务权限；全部继承模型。详情见 [Agent 说明](docs/agents/README.md)。
 
 本仓库维护直接遵循 `AGENTS.md`，不在自身执行面向目标业务项目的 hicode Skill 流程。Astra 的实现边界见 [适配计划](docs/ASTRA_ADAPTATION_PLAN.md)，隔离评测命令和证据限制见 [行为评测说明](skill-opt/docs/ASTRA_BEHAVIOR_EVAL.md)。
 
@@ -254,7 +263,7 @@ TDD 拆分后先用流程图解释设计节点到任务的映射、执行依赖�
 | OpenCode | 转换为 hicode-* Skill | 转换为 subagent | 安装路径/格式检查不证明实时权限或调用行为 |
 | Moss | learned-skills | 角色材料也作为 learned-skills | 不宣称具备原生子 Agent 隔离 |
 
-角色列表、输入输出和可选导出见 [Agent 说明](agents/README.md)。tdd-guide 只读测试设计；测试与实现由同一执行者完成。缺角色时主 Agent 在原权限内继续。
+角色列表、输入输出和可选导出见 [Agent 说明](docs/agents/README.md)。tdd-guide 只读测试设计；测试与实现由同一执行者完成。缺角色时主 Agent 在原权限内继续。
 
 Hook 拦截暂未支持，见 [支持状态](hooks/README.md)。文件、网络和工具动作的实际限制由宿主执行；Skill 文本与图示状态不能替代权限隔离。
 

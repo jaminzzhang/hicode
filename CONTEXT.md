@@ -43,7 +43,7 @@ _Avoid_: 把单需求临时信息写入长期上下文、把未确认推断写�
 _Avoid_: Harness 交付资产目录、试点仓库文档目录
 
 **hicode 根目录源资产**:
-仓库根目录下直接维护的 hicode 一等源资产，包括 `skills/`、`agents/`、`.claude-plugin/`、`.codex-plugin/` 和 `install.sh`；这些资产是后续设计、安装和调用的主来源。
+仓库根目录下直接维护的 hicode 一等源资产，包括 `skills/`、`agents/`、`.claude-plugin/`、`.codex-plugin/`、`install.sh`、`install.ps1` 和 `scripts/`；这些资产是后续设计、安装和调用的主来源。
 _Avoid_: `harness-assets/plugins/` 二级副本、只供 plugin 使用的临时快照、与旧 `harness-assets/` 源资产并行维护
 
 **hicode Skill 本地运行资产**:

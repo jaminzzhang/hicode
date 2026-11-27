@@ -3,7 +3,7 @@ from __future__ import annotations
 
 MERGE_FAILURE_PROMPT = """You merge failure-driven SkillOpt patches for hicode:review.
 
-Preserve edits that reduce hard failures in financial/insurance code review tasks. Remove duplicates, keep edits concise, and do not add approval-like language. Return only JSON:
+Preserve edits that reduce hard failures across applicable software system modules and high-integrity business safeguards based on actual failure paths and existing protections. Remove duplicates, keep edits concise, avoid narrowing the whole Skill to one industry, and do not add approval-like language. Return only JSON:
 {
   "reasoning": "brief merge rationale",
   "edits": [
@@ -66,6 +66,9 @@ def install_skillopt_prompt_fallbacks() -> None:
 
     import skillopt.prompts as prompts
 
+    if getattr(prompts.load_prompt, "_hicode_fallback_installed", False):
+        return
+
     original_load_prompt = prompts.load_prompt
 
     def load_prompt_with_fallback(name: str, *args, **kwargs):
@@ -76,6 +79,7 @@ def install_skillopt_prompt_fallbacks() -> None:
                 return PROMPT_FALLBACKS[name]
             raise
 
+    load_prompt_with_fallback._hicode_fallback_installed = True
     prompts.load_prompt = load_prompt_with_fallback
 
     # These modules import load_prompt directly, so patch their bound names too.

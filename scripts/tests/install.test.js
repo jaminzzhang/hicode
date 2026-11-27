@@ -3,7 +3,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
+const { once } = require('node:events');
 const { updateEnabledSkills, checkSkillStatus } = require('../install-moss-utils');
 const { checkSkillResources } = require('../check-skill-resources');
 const root = path.resolve(__dirname, '../..');
@@ -32,6 +33,39 @@ function assertSharedRulesReachable(directory, prefix = '') {
   }
 }
 
+function assertInstalledRoleReferences(skillsDir, rolePrefix, roleFile) {
+  for (const skill of skills) {
+    const source = fs.readFileSync(path.join(root, 'skills', skill, 'SKILL.md'), 'utf8');
+    const installed = fs.readFileSync(path.join(skillsDir, 'hicode-' + skill, 'SKILL.md'), 'utf8');
+    for (const role of agents) {
+      const original = '`' + role + '`';
+      if (!source.includes(original)) continue;
+      const name = rolePrefix + role;
+      assert.ok(installed.includes('`' + name + '`'), skill + ' must reference ' + name);
+      assert.ok(!installed.includes(original));
+      assert.ok(fs.statSync(roleFile(name)).isFile());
+    }
+  }
+}
+
+test('closing installer stdout preserves the installation and its exit status', async t => {
+  const f = fixture(t);
+  async function installAt(target) {
+    const child = spawn(process.execPath, [path.join(root, 'scripts/install.js'), '--opencode', '--yes', '--opencode-config-dir', target], {
+      cwd: f.dir, env: f.env, stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    child.stdout.destroy();
+    const [code] = await once(child, 'close');
+    return code;
+  }
+  const target = path.join(f.dir, 'config');
+  assert.equal(await installAt(target), 0);
+  assert.ok(fs.existsSync(path.join(target, 'skills/hicode-review/SKILL.md')));
+  const file = path.join(f.dir, 'regular-file');
+  write(file, 'not a directory');
+  assert.equal(await installAt(file), 1);
+});
+
 test('invalid arguments and non-interactive prompts fail without writes', t => {
   const f = fixture(t);
   for (const args of [[], ['--opencode'], ['--opencode-config-dir', '--yes'], ['--codex-scope', 'wrong', '--yes'], ['--moss-agent-id', '../escape', '--yes'], ['--check', '--dry-run'], ['--check', '--codex'], ['--uninstall', '--check']]) {
@@ -52,8 +86,11 @@ test('relative OpenCode paths resolve from caller and repeated uninstall preserv
   ok(f.run(args)); ok(f.run(args));
   for (const skill of skills) assert.match(fs.readFileSync(path.join(dest, `skills/hicode-${skill}/SKILL.md`), 'utf8'), new RegExp(`^name: hicode-${skill}$`, 'm'));
   assertSharedRulesReachable(path.join(dest, 'skills'), 'hicode-');
+  assertInstalledRoleReferences(path.join(dest, 'skills'), 'hicode-', name => path.join(dest, 'agents', name + '.md'));
   const reviewer = fs.readFileSync(path.join(dest, 'agents/hicode-code-reviewer.md'), 'utf8');
   assert.ok(reviewer.includes(path.join(dest, 'skills/hicode-review/SKILL.md')));
+  assert.ok(fs.readFileSync(path.join(dest, 'agents/hicode-tdd-guide.md'), 'utf8').includes('`hicode-coding-assistant`'));
+  assert.ok(!fs.existsSync(path.join(dest, 'skills/hicode-init/.DS_Store')));
   assert.ok(!fs.existsSync(path.join(dest, 'docs')));
   ok(f.run([...args, '--uninstall'])); ok(f.run([...args, '--uninstall']));
   assert.deepEqual(fs.readdirSync(path.join(dest, 'agents')), ['custom.md']);
@@ -66,12 +103,15 @@ test('Codex custom bundle path, update, and uninstall preserve other marketplace
   const other = { name: 'other', source: { source: 'local', path: './other' } };
   write(market, JSON.stringify({ name: 'custom', plugins: [other], custom: 'keep' }));
   const args = ['--codex', '--yes'];
-  ok(f.run(args)); ok(f.run(args));
+  const firstRun = f.run(args);
+  ok(firstRun); ok(f.run(args));
+  assert.match(firstRun.stdout, /^\+ generated Codex marketplace entry: hicode@custom$/m);
   const data = JSON.parse(fs.readFileSync(market));
   assert.equal(data.plugins.length, 2);
   assert.equal(data.plugins[1].source.path, './中文 bundles/hicode');
   const bundle = path.join(f.env.CODEX_PLUGIN_ROOT, 'hicode');
   assert.deepEqual(fs.readdirSync(bundle).sort(), ['.codex-plugin', 'skills']);
+  assert.ok(!fs.existsSync(path.join(bundle, 'skills/init/.DS_Store')));
   assertSharedRulesReachable(path.join(bundle, 'skills'));
   ok(f.run([...args, '--uninstall'])); ok(f.run([...args, '--uninstall']));
   assert.ok(!fs.existsSync(bundle));
@@ -148,7 +188,9 @@ test('CRLF sources produce a single valid OpenCode frontmatter', t => {
     fs.writeFileSync(dest, fs.readFileSync(dest, 'utf8').replace(/\r?\n/g, '\r\n'));
   }
   const out = path.join(f.dir, 'out');
+  write(path.join(source, 'skills/init/.DS_Store'), 'junk');
   ok(spawnSync(process.execPath, [path.join(root, 'scripts/install-opencode.js'), 'install', source, path.join(out, 'skills'), path.join(out, 'agents')], { encoding: 'utf8' }));
+  assert.ok(!fs.existsSync(path.join(out, 'skills/hicode-init/.DS_Store')));
   const skill = fs.readFileSync(path.join(out, 'skills/hicode-hi/SKILL.md'), 'utf8');
   assert.match(skill, /^---\nname: hicode-hi\n/);
   assert.equal((skill.match(/^name:/gm) || []).length, 1);
@@ -170,7 +212,10 @@ test('Moss custom agent installs for real, fixes links, and preserves unrelated 
   assert.equal(fs.readdirSync(learned).length, 14);
   for (const id of ids) assert.ok(fs.readFileSync(path.join(learned, id, 'SKILL.md'), 'utf8').includes(`name: ${id}\n`));
   assertSharedRulesReachable(learned, 'hicode-');
+  assertInstalledRoleReferences(learned, 'hicode-agent-', name => path.join(learned, name, 'SKILL.md'));
+  assert.ok(!fs.existsSync(path.join(learned, 'hicode-init/.DS_Store')));
   assert.ok(fs.readFileSync(path.join(learned, 'hicode-agent-code-reviewer/SKILL.md'), 'utf8').includes('../hicode-review/SKILL.md'));
+  assert.ok(fs.readFileSync(path.join(learned, 'hicode-agent-tdd-guide/SKILL.md'), 'utf8').includes('`hicode-agent-coding-assistant`'));
   write(path.join(learned, 'custom/SKILL.md'), 'keep');
   ok(f.run([...args, '--uninstall'])); ok(f.run([...args, '--uninstall']));
   assert.deepEqual(fs.readdirSync(learned), ['custom']);

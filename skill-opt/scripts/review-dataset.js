@@ -25,8 +25,8 @@ const SECRET_LIKE_PATTERNS = [
   /AKIA[0-9A-Z]{16}/,
   /BEGIN (RSA |OPENSSH |EC )?PRIVATE KEY/,
   /password\s*=/i,
-  /jdbc:[^\s]+@/i,
-  /:\/\/[^\s:]+:[^\s@]+@/,
+  /\bjdbc:(?![\w+.-]+:\/\/)[^\s"<>]+@/i,
+  /\b[a-z][a-z\d+.-]*:\/\/[^\s:/?#@"<>]*:[^\s/?#@"<>]+@/i,
 ];
 
 function parseJsonl(text) {
@@ -77,9 +77,11 @@ function validateFinding(errors, item, finding, index) {
   requireString(errors, item, `expected.must_find[${index}].meaning`, finding.meaning);
 }
 
-function scanSecretLikeContent(item) {
-  const serialized = JSON.stringify(item);
-  return SECRET_LIKE_PATTERNS.some((pattern) => pattern.test(serialized));
+function scanSecretLikeContent(value) {
+  if (typeof value === "string") return SECRET_LIKE_PATTERNS.some((pattern) => pattern.test(value));
+  if (Array.isArray(value)) return value.some(scanSecretLikeContent);
+  if (!isObject(value)) return false;
+  return Object.entries(value).some(([key, field]) => scanSecretLikeContent(key) || scanSecretLikeContent(field));
 }
 
 function validateItem(item, errors, seenIds, coverage) {
@@ -140,20 +142,60 @@ function validateItem(item, errors, seenIds, coverage) {
   }
 }
 
-function validateCoverage(errors, coverage) {
+function validateCoverage(errors, coverage, { requireGoldenTags = true } = {}) {
   for (const split of SPLITS) {
     const splitCoverage = coverage.bySplit[split];
     splitCoverage.missingTags = new Set(REQUIRED_TAGS.filter((tag) => !splitCoverage.tags.has(tag)));
     if (splitCoverage.tags.size === 0) {
       errors.push(`missing split: ${split}`);
     }
-    for (const tag of splitCoverage.missingTags) {
-      errors.push(`split ${split} missing required tag: ${tag}`);
+    if (requireGoldenTags) {
+      for (const tag of splitCoverage.missingTags) {
+        errors.push(`split ${split} missing required tag: ${tag}`);
+      }
     }
   }
 }
 
-function validateDataset(items) {
+function prKeyFor(item) {
+  for (const link of [item.source?.pull_request_url, item.source?.html_url]) {
+    if (typeof link !== "string") continue;
+    const url = link.trim();
+    const match = url.match(/^https?:\/\/api\.github\.com\/repos\/([^/?#]+)\/([^/?#]+)\/pulls\/([1-9]\d*)\/?(?:[?#].*)?$/i)
+      || url.match(/^https?:\/\/github\.com\/([^/?#]+)\/([^/?#]+)\/pull\/([1-9]\d*)(?:[/?#]|$)/i);
+    if (match) return `${match[1].toLowerCase()}/${match[2].toLowerCase()}#${match[3]}`;
+  }
+  return null;
+}
+
+function computeDiagnostics(items) {
+  const prsBySplit = Object.fromEntries(SPLITS.map((split) => [split, new Set()]));
+  const unknownPrItemIds = Object.fromEntries(SPLITS.map((split) => [split, []]));
+  const categoryCountsBySplit = Object.fromEntries(SPLITS.map((split) => [split, {}]));
+  for (const item of items) {
+    if (!isObject(item) || !SPLITS.includes(item.split)) continue;
+    const pr = prKeyFor(item);
+    if (pr) prsBySplit[item.split].add(pr);
+    else unknownPrItemIds[item.split].push(item.id);
+    const category = item.expected_findings?.[0]?.category || "unknown";
+    categoryCountsBySplit[item.split][category] = (categoryCountsBySplit[item.split][category] || 0) + 1;
+  }
+  const overlap = (a, b) => [...a].filter((value) => b.has(value)).length;
+  return {
+    category_counts_by_split: categoryCountsBySplit,
+    unknown_pr_item_ids_by_split: unknownPrItemIds,
+    pr_overlap_between_splits: {
+      train_val: overlap(prsBySplit.train, prsBySplit.val),
+      train_test: overlap(prsBySplit.train, prsBySplit.test),
+      val_test: overlap(prsBySplit.val, prsBySplit.test),
+    },
+  };
+}
+
+function validateDataset(items, { profile = "golden" } = {}) {
+  if (!["golden", "public-corpus"].includes(profile)) {
+    throw new Error(`Unsupported dataset profile: ${profile}`);
+  }
   const errors = [];
   const seenIds = new Set();
   const coverage = {
@@ -168,11 +210,13 @@ function validateDataset(items) {
     items.forEach((item) => validateItem(item, errors, seenIds, coverage));
   }
 
-  validateCoverage(errors, coverage);
+  validateCoverage(errors, coverage, { requireGoldenTags: profile === "golden" });
   return {
     valid: errors.length === 0,
+    profile,
     errors,
     coverage,
+    diagnostics: Array.isArray(items) ? computeDiagnostics(items) : undefined,
   };
 }
 
@@ -196,8 +240,10 @@ module.exports = {
   RISK_LEVELS,
   SECRET_LIKE_PATTERNS,
   SPLITS,
+  computeDiagnostics,
   coverageForJson,
   parseJsonl,
+  prKeyFor,
   readJsonlFile,
   validateDataset,
 };

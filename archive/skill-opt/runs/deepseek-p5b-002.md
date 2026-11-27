@@ -10,7 +10,7 @@
 - 输出目录：`skill-opt/outputs/deepseek-p5b-002/`
 - 训练配置：`skill-opt/configs/review-train-minimal.yaml`
 - 训练摘要：`skill-opt/outputs/deepseek-p5b-002/summary.json`
-- 候选摘要：`skill-opt/docs/runs/deepseek-p5b-002-candidate.md`
+- 候选摘要：`archive/skill-opt/runs/deepseek-p5b-002-candidate.md`（历史归档；原路径 `skill-opt/docs/runs/deepseek-p5b-002-candidate.md`）
 - 候选评估输出：`skill-opt/outputs/deepseek-p5b-002-candidate-eval/`
 
 ## 结果摘要

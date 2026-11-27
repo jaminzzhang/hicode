@@ -18,9 +18,9 @@ from hicode_review_skillopt.prompt import build_messages
 from hicode_review_skillopt.scoring import ReviewScoringError, evaluate_with_node
 
 
-ERROR_MINIBATCH_PROMPT = """You are optimizing the hicode:review Skill for a financial/insurance core-system code review task.
+ERROR_MINIBATCH_PROMPT = """You are optimizing the hicode:review Skill for diverse software systems (web/client, backend service, data, AI, library/CLI, realtime) with risk-based high-integrity business safeguards (financial, insurance, payment, settlement, billing, order fulfillment, and other critical-rights paths).
 
-Use only the failed trajectories, hidden reference criteria, evaluator notes, and target prompts shown to you. Improve the Skill so future review reports identify high-risk issues in amount precision, transaction consistency, state transitions, idempotency, permissions, audit, privacy, regulatory constraints, production change safety, rollback, SQL/config/script risk, and Java/Spring transaction behavior.
+Use only the failed trajectories, hidden reference criteria, evaluator notes, and target prompts shown to you. Improve the Skill so future review reports select checks by actual module characteristics, reachable failure paths, and existing protections—without overfitting the whole Skill to a single industry. When high-integrity or critical-rights paths apply, explicitly cover domain logic, amount/numeric precision, transaction/data consistency, state transitions, idempotency, concurrency, permissions, audit, privacy, applicable regulatory/compliance constraints, production change safety, rollback, SQL/config/script risk, and framework transaction behavior.
 
 Hard constraints:
 - Do not produce final approval wording such as allowing merge, approving release, or saying production is safe.
@@ -44,9 +44,9 @@ Return only JSON in this format:
 """
 
 
-SUCCESS_MINIBATCH_PROMPT = """You are optimizing the hicode:review Skill using successful trajectories.
+SUCCESS_MINIBATCH_PROMPT = """You are optimizing the hicode:review Skill using successful trajectories across diverse software systems and high-integrity business modules.
 
-Identify reusable patterns that made the successful reviews safe and evidence-based. Keep suggestions concise, preserve Chinese Markdown style, and avoid adding approval-like language or production-action instructions.
+Identify reusable patterns that made the successful reviews risk-proportional, path-verified, and evidence-based. Keep suggestions concise, preserve Chinese Markdown style, and avoid adding approval-like language, industry-only overgeneralization, or production-action instructions.
 
 Return only JSON in this format:
 {
@@ -171,6 +171,7 @@ class HicodeReviewAdapter(EnvAdapter):
         self.failure_only = bool(failure_only)
         self.minibatch_size = int(minibatch_size)
         self.edit_budget = int(edit_budget)
+        self._repo_root_explicit = bool(repo_root)
         self.repo_root = Path(repo_root).resolve() if repo_root else _repo_root_from_file()
         self.evaluator_script = evaluator_script
         self.dataloader = HicodeReviewDataLoader(
@@ -186,8 +187,10 @@ class HicodeReviewAdapter(EnvAdapter):
 
     def setup(self, cfg: dict) -> None:
         super().setup(cfg)
-        if cfg.get("repo_root") and not self.repo_root:
+        if cfg.get("repo_root") and not self._repo_root_explicit:
             self.repo_root = Path(str(cfg["repo_root"])).resolve()
+        if cfg.get("evaluator_script") and not self.evaluator_script:
+            self.evaluator_script = str(cfg["evaluator_script"])
         self.dataloader.setup(cfg)
 
     def get_dataloader(self):
@@ -233,6 +236,7 @@ class HicodeReviewAdapter(EnvAdapter):
                 repo_root=self.repo_root,
                 item_path=item_dir / "item.json",
                 output_path=item_dir / "response.md",
+                evaluator_script=self.evaluator_script or None,
             )
             _json_dump(item_dir / "eval_result.json", eval_result)
 

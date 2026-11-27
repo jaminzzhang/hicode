@@ -14,11 +14,19 @@ function parseArgs(argv) {
   };
   for (let index = 2; index < argv.length; index += 1) {
     const arg = argv[index];
-    if (arg === "--baseline") args.baselinePath = argv[++index];
-    else if (arg === "--candidate") args.candidatePath = argv[++index];
-    else if (arg === "--outputs-root") args.outputsRoot = argv[++index];
-    else if (arg === "--docs-runs-dir") args.docsRunsDir = argv[++index];
+    const nextValue = () => {
+      const value = argv[++index];
+      if (!value || !value.trim() || value.startsWith("-")) {
+        throw new Error(`Missing value for ${arg}`);
+      }
+      return value;
+    };
+    if (arg === "--baseline") args.baselinePath = nextValue();
+    else if (arg === "--candidate") args.candidatePath = nextValue();
+    else if (arg === "--outputs-root") args.outputsRoot = nextValue();
+    else if (arg === "--docs-runs-dir") args.docsRunsDir = nextValue();
     else if (arg === "--no-write") args.writeSummary = false;
+    else if (arg.startsWith("-")) throw new Error(`Unknown argument: ${arg}`);
     else if (!args.runId) args.runId = arg;
     else throw new Error(`Unknown argument: ${arg}`);
   }

@@ -1,5 +1,6 @@
 import json
 import importlib.util
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -73,10 +74,17 @@ class P5BSkillOptAdapterTest(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("run_review_train", SCRIPTS_DIR / "run-review-train.py")
         runner = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(runner)
-        with patch.object(runner, "prepare_split") as split, patch.object(runner, "register_train_adapter") as register:
-            self.assertEqual(runner.main(["--run-id", "synthetic-no-reviewer"]), 2)
-        split.assert_not_called()
-        register.assert_not_called()
+        with tempfile.TemporaryDirectory() as tmp:
+            outputs = Path(tmp) / "outputs"
+            with patch.object(runner, "prepare_split") as split, patch(
+                "skillopt.model.chat_target_messages", side_effect=AssertionError("must not call model")
+            ):
+                self.assertEqual(
+                    runner.main(["--run-id", "synthetic-no-reviewer", "--outputs-root", str(outputs)]),
+                    2,
+                )
+            split.assert_not_called()
+            self.assertFalse(outputs.exists())
 
     def test_rollout_without_semantic_review_has_no_positive_reward(self):
         from hicode_review_skillopt.adapter import HicodeReviewAdapter
@@ -237,12 +245,93 @@ class P5BSkillOptAdapterTest(unittest.TestCase):
     def test_prompt_fallbacks_patch_skillopt_aggregate_loader(self):
         from hicode_review_skillopt.prompt_fallbacks import install_skillopt_prompt_fallbacks
         import skillopt.gradient.aggregate as aggregate
+        import skillopt.prompts as prompts
 
         install_skillopt_prompt_fallbacks()
+        patched = prompts.load_prompt
+        install_skillopt_prompt_fallbacks()
+        self.assertIs(prompts.load_prompt, patched)
 
         prompt = aggregate.load_prompt("merge_failure")
         self.assertIn("hicode:review", prompt)
         self.assertIn("edits", prompt)
+
+    def test_adapter_setup_honors_cfg_repo_root_and_evaluator_script(self):
+        from hicode_review_skillopt.adapter import HicodeReviewAdapter
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            split_root = tmp_path / "split"
+            write_split(split_root)
+            custom_root = tmp_path / "custom-repo"
+            custom_root.mkdir()
+            custom_eval = tmp_path / "custom-eval.js"
+            custom_eval.write_text(
+                "process.stdout.write(JSON.stringify({hard_pass: true, score: 1, notes: ['custom-eval']}));\n",
+                encoding="utf-8",
+            )
+
+            adapter = HicodeReviewAdapter(split_dir=str(split_root), split_mode="split_dir", workers=1)
+            adapter.setup(
+                {
+                    "split_dir": str(split_root),
+                    "split_mode": "split_dir",
+                    "repo_root": str(custom_root),
+                    "evaluator_script": str(custom_eval),
+                }
+            )
+            self.assertEqual(adapter.repo_root, custom_root.resolve())
+            env = adapter.build_train_env(batch_size=1, seed=42)
+            with patch("hicode_review_skillopt.adapter.chat_target_messages", return_value=("response", {})):
+                results = adapter.rollout(env, "# review skill", str(tmp_path / "out"))
+            self.assertEqual(results[0]["eval_result"]["diagnostic_evaluation"]["notes"], ["custom-eval"])
+            self.assertEqual(results[0]["hard"], 0)
+            self.assertEqual(results[0]["soft"], 0.0)
+
+    def test_custom_rewards_require_a_verified_v2_result_bound_to_the_current_inputs(self):
+        from hicode_review_skillopt.scoring import evaluate_with_node
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            item = root / "item.json"
+            item.write_text(json.dumps({"id": "fixture", "expected": {
+                "min_risk": "NONE", "required_conclusion": ["NO_BLOCKING_FINDINGS"], "must_find": [],
+            }}), encoding="utf-8")
+            report = root / "response.md"
+            report.write_text("建议结论：NO_BLOCKING_FINDINGS\n最高风险等级：NONE\n需求轴：覆盖。\n规范轴：符合。\n证据轴：未发现问题。\n", encoding="utf-8")
+            inputs = dict(repo_root=ROOT, item_path=item, output_path=report)
+            reference = evaluate_with_node(**inputs)
+            review = root / "review.json"
+            review.write_text(json.dumps({
+                "method": "human", "reviewer": "fixture", "item_sha256": reference["item_sha256"],
+                "report_sha256": reference["report_sha256"], "matches": [], "false_positive_ids": [],
+                "severity_errors": [], "unsupported_claims": [],
+            }), encoding="utf-8")
+            verified = json.loads(subprocess.check_output([
+                "node", SCRIPTS_DIR / "evaluate-review-output.js", item, report, "", review,
+            ], text=True))
+            custom = root / "custom.js"
+            custom.write_text("process.stdout.write(JSON.stringify(require('./result.json')));", encoding="utf-8")
+            for label, result in {
+                "verified": verified,
+                "legacy": {"hard_pass": True, "score": 1},
+                "unreviewed": dict(verified, semantic_status="NOT_REVIEWED"),
+                "unreviewed_zero": dict(reference, score=0),
+                "wrong_id": dict(verified, item_id="another-fixture"),
+                "wrong_item": dict(verified, item_sha256="0" * 64),
+                "wrong_report": dict(verified, report_sha256="0" * 64),
+                "wrong_contract": dict(verified, contract_pass=False),
+            }.items():
+                with self.subTest(label=label):
+                    (root / "result.json").write_text(json.dumps(result), encoding="utf-8")
+                    actual = evaluate_with_node(**inputs, evaluator_script=custom)
+                    if label == "verified":
+                        self.assertEqual(actual, verified)
+                        self.assertTrue(actual["hard_pass"])
+                    else:
+                        self.assertFalse(actual["hard_pass"])
+                        self.assertIsNone(actual["score"])
+                        self.assertEqual(actual["diagnostic_evaluation"], result)
 
 
 if __name__ == "__main__":

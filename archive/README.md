@@ -17,21 +17,16 @@
 ## 归档规则
 
 1. 迁移历史资产时，尽量保留原始相对路径，便于追溯。
-2. 若历史内容仍有当前价值，应先提炼到 `skills/`、`agents/`、`references/rules/`、`references/templates/` 或 `references/hooks/`，再归档原文。
+2. 若历史内容仍有当前价值，应先提炼到 `skills/`、`agents/` 或对应 `docs/` 文档（Hook 当前仅保留根目录 `hooks/README.md` 支持状态说明），再归档原文。
 3. 归档材料不得包含未脱敏客户敏感信息、生产数据、密钥、Token、生产地址或生产配置。
 4. 归档不是删除；不通过归档隐藏风险、绕过 Review 或弱化安全红线。
 
 ## 已归档目录
 
-V3-P2-WP2 已将以下旧 `references/` 一级目录整体迁入 `archive/references/`，并保留原目录名用于追溯：
+当前归档区保存以下历史目录与记录（仅作历史追溯，不作为当前运行、安装或默认检索入口）：
 
-1. `archive/references/docs/`
-2. `archive/references/prompts/`
-3. `archive/references/skills/`
-4. `archive/references/gates/`
-5. `archive/references/schemas/`
-6. `archive/references/examples/`
-7. `archive/references/init/`
-8. `archive/references/target-project/`
-
-这些目录中的内容尚未在本工作包拆解为当前规则或模板；后续 V3 工作包会按计划提炼仍有效内容。
+1. `archive/references/`：V1/V2 及 V3 早期拆解迁移出的历史参考目录（`docs/`、`prompts/`、`skills/`、`gates/`、`schemas/`、`examples/`、`init/`、`target-project/`、`rules/`）。
+2. `archive/audits-before-harness-20260906/`：2026-09-06 框架优化前的历史架构与 Skill 审查建议。
+3. `archive/docs/`：已完结的早期阶段计划（`V1_IMPLEMENTATION_PLAN.md`、`V2_IMPLEMENTATION_PLAN.md`）。
+4. `archive/skill-opt/docs/`：早期 SkillOpt P2/P3 执行计划（`P2_P3_EXECUTION_PLAN.md`）。
+5. `archive/skill-opt/runs/`：评估器 v2 之前的历史 DeepSeek / dataset2 运行记录与候选摘要。

@@ -51,7 +51,7 @@
 5. 不让 `review` Skill 依赖 Codex plugin 不支持的 `agents/` 运行资产。
 6. 不把模板当成目标项目事实。
 
-若候选与上下文或 ADR 冲突，停止采纳，回到 grill-with-docs 澄清。
+若候选与上下文或 ADR 冲突，停止采纳，回到人工审查并对照 `CONTEXT.md` 与相关 ADR 澄清。
 
 ### 4. 形成补丁
 

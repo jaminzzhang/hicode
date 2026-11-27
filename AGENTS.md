@@ -43,14 +43,14 @@
 
 ## 4. 资产目录规则
 
-本仓库根目录是 hicode 设计中心和 Claude Code / Codex plugin root，并提供 OpenCode agents/skills 本地安装入口。可直接被 Coding Agent 调用或安装的入口资产放在根目录一等目录中；Hook 拦截暂未支持，根目录 `hooks/` 只保留支持状态。
+本仓库根目录是 hicode 设计中心和 Claude Code / Codex plugin root，并提供 OpenCode agents/skills 与 Moss learned-skills 本地安装入口。可直接被 Coding Agent 调用或安装的入口资产放在根目录一等目录中；Hook 拦截暂未支持，根目录 `hooks/` 只保留支持状态。
 
 目录边界：
 
 1. 根目录 `docs/`：本仓库项目管理文档，如实施计划、需求草案和 ADR；不得作为目标 Coding Agent 默认运行资产安装。
 2. 根目录 `CONTEXT.md`：项目术语表，只记录概念边界。
 3. 根目录 `.claude-plugin/`：Claude Code plugin manifest；根目录 `.codex-plugin/`：Codex plugin manifest。
-4. 根目录 `install.sh`：Claude Code plugin、Codex plugin 与 OpenCode agents/skills 安装器；不初始化目标项目、不复制本仓库 `docs/`、不创建 `.hicode/`。
+4. 根目录 `install.sh`、`install.ps1` 与 `scripts/install*.js`：Claude Code plugin、Codex plugin、OpenCode agents/skills 与 Moss learned-skills 安装器；不初始化目标项目、不复制本仓库 `docs/`、不创建 `.hicode/`。
 5. 根目录 `skills/`：Claude Code 可直接调用的 6 个 hicode 直接执行型 Skill：`hi`、`init`、`scope`、`tdd`、`review`、`release`；其中 `hi` 是总入口，`hicode:init`、`hicode:scope`、`hicode:tdd`、`hicode:review`、`hicode:release` 是场景路由表达。
 6. 根目录 `agents/`：hicode 专业子 Agent 源资产。
 7. 根目录 `hooks/`：仅支持状态说明；不维护拦截配置、目录清单或 blocking 契约，不由安装器安装或启用。
@@ -59,7 +59,7 @@
 10. `skills/hi/coding-rules.md`：通用工程规则的唯一共享运行源，由 Scope、TDD、Review、Release 按任务直接读取，Init 在项目规则建设时引用，Hi 仅在规则用法诊断时读取；无需先初始化。目标项目明确适用规则覆盖对应默认值，Init 只维护项目特有约束与覆盖关系，不复制整份基线。专业 Agent 经关联 Skill 获取相同规则。
 11. 根目录 `archive/`：历史归档区，非运行、非安装、非默认检索；当前 Skill、Agent、Rule、Template 和 Hook 不得依赖归档资产。
 
-不要在本仓库产出隐藏源目录 `.hicode/`。当前 `hicode:init` 只初始化目标项目入口、上下文和项目规则文档，不复制 hicode plugin 内置资产到目标项目 `.hicode/`；`install.sh` 只安装 Claude Code plugin、Codex plugin 或 OpenCode agents/skills，不执行业务项目初始化。
+不要在本仓库产出隐藏源目录 `.hicode/`。当前 `hicode:init` 只初始化目标项目入口、上下文和项目规则文档，不复制 hicode plugin 内置资产到目标项目 `.hicode/`；`install.sh` / `install.ps1` 只安装 Claude Code plugin、Codex plugin、OpenCode agents/skills 或 Moss learned-skills，不执行业务项目初始化。
 
 根目录 `references/` 已删除，不再作为当前资产目录新增或维护。历史 `references/docs/`、`references/prompts/`、`references/skills/`、`references/gates/`、`references/schemas/`、`references/examples/`、`references/init/`、`references/target-project/`、`references/rules/`、`references/templates/` 和 `references/hooks/` 内容应按 V3 计划拆解、归档或迁移；当前共享工程规则、条件资源和模板文档放在对应 Skill 根目录，Hook 支持状态见根目录 `hooks/README.md`。
 

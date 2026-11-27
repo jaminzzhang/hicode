@@ -8,8 +8,8 @@
 
 - Run ID: `deepseek-p5b-002`
 - 生成时间: `2026-06-18T07:11:35.440Z`
-- 当前基准: `/Users/jamin/Dev/PA/harness/skills/review/SKILL.md`
-- 候选文件: `/Users/jamin/Dev/PA/harness/skill-opt/outputs/deepseek-p5b-002/best_skill.md`
+- 当前基准: `skills/review/SKILL.md`（历史归档已将原工作站绝对路径规范化为仓库相对路径）
+- 候选文件: `skill-opt/outputs/deepseek-p5b-002/best_skill.md`（历史归档已规范化）
 - 状态: `candidate_present`
 - 建议: `HUMAN_REVIEW_REQUIRED`
 

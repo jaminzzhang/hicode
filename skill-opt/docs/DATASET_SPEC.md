@@ -107,7 +107,7 @@
 2. 同一业务故事的相似变体不得跨 `train` 和 `test`。
 3. `val` 不得只包含格式问题；必须能检验 P0/P1 和安全红线。
 4. `test` 不得复用 `train` 的同一 diff 或同义改写。
-5. `items.json` split directory 是运行期派生格式，默认在 `skill-opt/outputs/<run-id>/split/` 生成；`skill-opt/data/review-golden/items.jsonl` 是唯一提交的数据源。
+5. `items.json` split directory 是运行期派生格式，默认由 runner 在 `skill-opt/outputs/<run-id>/split/` 生成；对正式金标数据集而言，`skill-opt/data/review-golden/items.jsonl` 是唯一提交的数据源。公开来源弱标注语料（如 `skill-opt/data/review-dataset2/`）使用 `validate-review-dataset.js --profile public-corpus` 做结构、脱敏、真实覆盖缺口与 PR 重叠诊断，不得通过伪造标签冒充正式金标，其 `public-corpus` 校验通过不能作为正式留出集或候选采纳证据。
 
 ## 样例质量门槛
 

@@ -48,13 +48,9 @@ coverage/
 # Java and build tools
 target/
 .gradle/
-build/
 out/
 
 # Harness local artifacts
-.ai-harness/tmp/
-.ai-harness/cache/
-.ai-harness/output/
 skill-opt/outputs/*
 !skill-opt/outputs/README.md
 skill-opt/docs/runs/

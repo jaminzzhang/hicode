@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 const fs = require("fs");
 const path = require("path");
+const { copyDir } = require("./install-constants");
 
 const [
   ,
@@ -48,19 +49,6 @@ function sourcePath() {
     throw new Error("Codex plugin target must be inside the marketplace root");
   }
   return `./${relative.split(path.sep).join("/")}`;
-}
-
-function copyDir(src, dest) {
-  fs.mkdirSync(dest, { recursive: true });
-  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    const srcPath = path.join(src, entry.name);
-    const destPath = path.join(dest, entry.name);
-    if (entry.isDirectory()) {
-      copyDir(srcPath, destPath);
-    } else if (entry.isFile()) {
-      fs.copyFileSync(srcPath, destPath);
-    }
-  }
 }
 
 function readMarketplace(filePath) {

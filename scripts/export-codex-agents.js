@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 const fs = require('node:fs');
 const path = require('node:path');
-const ROLES = ['requirement-reviewer', 'coding-planner', 'tdd-guide', 'coding-assistant', 'code-reviewer', 'security-reviewer', 'java-reviewer', 'release-reviewer'];
+const { AGENT_NAMES: ROLES } = require('./install-constants');
 function noSymlink(file) {
   let cursor = path.resolve(file);
   while (true) {
