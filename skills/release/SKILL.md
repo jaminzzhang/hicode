@@ -1,6 +1,6 @@
 ---
 name: release
-description: 检查并准备发布候选。Use when 使用 hicode 核对发布证据、补齐非生产准备或制定验证与恢复计划。
+description: 检查并准备发布候选。Use when 使用 hicode 核对发布证据、评估分支分叉风险、补齐非生产准备或制定验证与恢复计划。
 ---
 
 # hicode release

@@ -1,6 +1,6 @@
 ---
 name: hi
-description: 诊断 hicode 用法与入口。Use when 用户询问 hicode 怎么用、初始化状态或无法确定场景。
+description: 诊断 hicode 用法与入口。Use when 用户输入 hi、询问 hicode 怎么用、初始化状态或无法确定场景。
 ---
 
 # hi
