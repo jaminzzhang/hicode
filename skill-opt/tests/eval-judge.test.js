@@ -125,6 +125,19 @@ test("evaluateCalibration enforces agreement >= 0.90 or kappa >= 0.85 and CLI va
   ]);
   assert.equal(weak.status, "CALIBRATION_FAILED");
   assert.equal(weak.passed, false);
+
+  // Imbalanced always-PASS judge has 90% agreement but kappa=0.0 -> must FAIL strict AND gate
+  const imbalanced = Array.from({ length: 20 }, (_, i) => ({
+    id: `imb-${i}`,
+    has_veto_item: i >= 18,
+    human_verdict: i < 18 ? "PASS" : "FAIL",
+    judge_verdict: "PASS",
+  }));
+  const imbRes = evaluateCalibration(imbalanced);
+  assert.equal(imbRes.meets_agreement, true);
+  assert.equal(imbRes.meets_kappa, false);
+  assert.equal(imbRes.veto_false_accept_count, 2);
+  assert.equal(imbRes.passed, false);
 });
 
 test("buildEvalDiffReport computes three-arm Pareto metrics, deltas and failure root-cause clusters", () => {

@@ -1,4 +1,4 @@
-# hicode SkillOpt Review 数据集规范
+# hicode Review 离线评估数据集规范
 
 ## 定位
 
@@ -95,8 +95,8 @@
 建议比例：
 
 1. `train`：约 60%，覆盖常见 Review 缺陷和格式问题。
-2. `val`：约 20%，作为 SkillOpt validation gate，必须包含 P0/P1、安全红线、禁止结论。
-3. `test`：约 20%，作为 held-out final eval，包含未在 `train` 重复出现的相似但不同表达的高风险场景。
+2. `val`：约 20%，作为开发验证门禁，必须包含 P0/P1、安全红线、禁止结论。
+3. `test`：约 20%，作为冻结留出集（held-out final eval），包含未在 `train` 重复出现的相似但不同表达的高风险场景。
 
 约束：
 
@@ -104,7 +104,7 @@
 2. 同一业务故事的相似变体不得跨 `train` 和 `test`。
 3. `val` 不得只包含格式问题；必须能检验 P0/P1 和安全红线。
 4. `test` 不得复用 `train` 的同一 diff 或同义改写。
-5. 对正式金标数据集而言，`skill-opt/data/review-golden/items.jsonl` 是唯一提交的数据源。公开来源弱标注语料（如 `skill-opt/data/review-dataset2/`）使用 `validate-review-dataset.js --profile public-corpus` 做结构、脱敏、真实覆盖缺口与 PR 重叠诊断，不得通过伪造标签冒充正式金标，其 `public-corpus` 校验通过不能作为正式留出集或候选采纳证据。
+5. 对正式金标数据集而言，`skill-opt/data/review-golden/items.jsonl` 是唯一提交的单文件金标数据源（跨文件多文件仓库审查见 `skill-opt/data/review-multifile-cases.json`）。如未来引入公开来源弱标注语料，须使用 `validate-review-dataset.js --profile public-corpus` 做结构、脱敏、真实覆盖缺口与 PR 重叠诊断，不得通过伪造标签冒充正式金标或留出集。
 
 ## 样例质量门槛
 

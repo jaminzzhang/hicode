@@ -8,42 +8,32 @@
 
 1. `review-dataset.js`：解析 JSONL、校验 `hicode_review` 样例 schema、明显密钥模式，支持默认 `golden` 严格覆盖校验与 `public-corpus` 真实分布及 PR 重叠诊断。
 2. `validate-review-dataset.js`：命令行数据集校验入口（支持 `--profile golden|public-corpus`）。
-3. `review-evaluator.js`：对保存的 Review 输出执行评估器 v2 确定性报告契约检查与独立语义复核绑定。
+3. `review-evaluator.js`：对保存的 Review 输出执行评估器 v2 确定性报告契约检查（含多类型安全红线概念族匹配）与独立语义复核绑定。
 4. `evaluate-review-output.js`：命令行 Review 输出评估入口。
-5. `review-candidate.js`：比较当前 `skills/review/SKILL.md` 与候选文件，生成红线防回归风险摘要。
-6. `summarize-review-candidate.js`：命令行候选摘要入口。
-7. `behavior-adapters.js`：多宿主 CLI 适配器（`codex`/`claude`/`opencode`）、Tier 1 确定性工作区/输出断言与反证测试执行器。
-8. `astra-behavior-eval.js`：46 个虚构工作流场景（含 TDD 确认点、轻量快通道正反边界、真实双轮确认状态机、三大微工具与降级、多类型系统特征矩阵与隔离插件发现），准备与执行分离；绑定 Skill、夹具、运行产物和独立复核。边界与用法见 [ASTRA_BEHAVIOR_EVAL.md](../docs/ASTRA_BEHAVIOR_EVAL.md)。
-9. `eval-judge.js`：Tier 2 原子布尔 Rubric 异构 Judge 裁决（禁自评、逐字引文校验、SHA-256 绑定、一票否决）、Tier 3 人工校准门禁（`--calibrate`）与三臂 Pareto 对照及失败根因聚类报告（`--diff-report`）。
-10. `build-review-dataset2.js` 与 `review-dataset2-transform.js`：从公开 GitHub PR review comments 构造或离线重归一化并按 Repo+PR 整组切分（`--resplit-by-pr`）`skill-opt/data/review-dataset2/` 弱标注语料，确保跨 split PR 重叠为 0（不做伪造补标）。
+5. `behavior-adapters.js`：多宿主 CLI 适配器（`codex`/`deepseek`/`claude`/`opencode`）、Tier 1 确定性工作区/输出断言与反证测试执行器。
+6. `deepseek-harness.js`：纯 Node.js 18+ 沙箱化多步工具调用 DeepSeek Agentic Harness（支持 OpenAI 兼容端点、渐进披露目录发现、原生双轮会话续聊与 `.env` 敏感探针拦截）。
+7. `astra-behavior-eval.js`：46 个虚构工作流场景（100% 覆盖 Tier 1 断言与原子 Rubric），支持 `codex`/`deepseek`/`claude`/`opencode`、双轮证据哈希完整性校验与 `--continue-on-error`。
+8. `trace-analyzer.js`：归一化解析四宿主 `trace.jsonl`（触发 Skill、加载条件资源与分片精准率/召回率、工具调用统计、Token 分解、敏感探针）。
+9. `eval-judge.js` 与 `judge-runner.js`：Tier 2 原子布尔 Rubric 异构 Judge 执行与裁决、Blind A/B 盲评有效增益比较器、Tier 3 严格 `AND` + 零漏杀人工校准门禁（`--calibrate` / `--calibrate-live`）以及多臂对照报告。
+10. `eval-aggregate.js`：桥接 `astra-behavior-eval` 与 Promptfoo 输出，生成 `scope`/`tdd` 相对无 Skill 有效增益表、GEPA 多场景帕累托矩阵与轨迹因果诊断报告。
+11. `skill-guard.js`：覆盖全 6 Skill、共享规则索引与分片的 Gate 0 安全红线（含语义级自动合并/发布禁令与基线漂移检查）与反膨胀守卫。
+12. `build-trigger-bench.js`、`ablation-builder.js`、`run-track-eval.js` 与 `env-loader.js`：分别构建 Track 1 触发基准（101 例 60/40 切分）、Track 2 隔离减负消融候选（`OP-3 PRUNE_COMPRESS`）、零原生依赖三轨执行入口，以及管理侧 `.env` 白名单动态加载与密钥剥离工具（支持 `.env` 配置 DeepSeek/Codex/Gemini Judge 模型，且从不打印或暴露密钥）。
 
-## 候选红线摘要约定
+## 全资产候选守卫约定（Gate 0）
 
-候选文件默认位置：
-
-```text
-skill-opt/outputs/<run-id>/best_skill.md
-```
-
-执行：
+任何隔离候选目录（位于 `skill-opt/outputs/<exp-id>/<candidate-id>/`）必须先运行通用守卫：
 
 ```bash
-node skill-opt/scripts/summarize-review-candidate.js <run-id>
+node skill-opt/scripts/skill-guard.js --candidate-dir skill-opt/outputs/<exp-id>/<candidate-id>
 ```
 
-脚本会比较当前 `skills/review/SKILL.md` 和候选文件，并把摘要写入：
+守卫覆盖全 6 Skill 必保契约、自动合并/自动发布语义禁令、禁止审批词、禁用路径依赖与净字节预算，严禁自动覆盖运行资产。原有仅面向微软 SkillOpt `best_skill.md` 的 `review-candidate.js` 与 `summarize-review-candidate.js` 已清除。
 
-```text
-skill-opt/docs/runs/<run-id>-candidate.md
-```
+## 已落地的 ADR 0007 / 0008 闭环能力
 
-摘要只记录新增/删除行数量、关键词信号、禁止结论、关键术语缺失、缺失必保红线禁令、允许高危自动动作和禁止路径依赖，不包含完整候选正文。缺少候选时输出 `WAIT_FOR_CANDIDATE`，不会伪造采纳结论。命中任一高风险项时输出 `REJECT_RECOMMENDED`。
-
-## 已落地的 V4 闭环能力（V4-P1-WP5 / WP6）
-
-1. 多宿主真多轮行为评测引擎（`behavior-adapters.js` + `astra-behavior-eval.js`：支持 `codex` / `claude` / `opencode`、真实双轮确认状态机、反证测试与隔离插件发现）。
-2. 三层分级判分与诊断（`eval-judge.js`：Tier 1 确定性断言 + Tier 2 原子布尔 Rubric 异构 Judge + Tier 3 人工校准集一致率/κ 门禁 + 失败根因聚类与三臂 Pareto 对照）。
-3. 多类型金标与留出集（`review-golden` 84 条全 7 类系统特征 + 冻结 `test` 留出集；`review-dataset2` 按 PR 归组跨 split 重叠为 0）。
+1. 管理侧 Promptfoo 底座 + 双验证环境（`codex` + 工具态 `deepseek-harness.js`）与三轨套件（Track 1 触发选路 / Track 2 `scope` & `tdd` 无 Skill 有效增益与减负消融 / Track 3 高严谨跨文件多文件审查）。
+2. 三层分级判分与盲评诊断（Tier 1 确定性断言与反证测试 + Tier 2 原子布尔 Rubric 异构 Judge 与 Blind A/B + Tier 3 严格 `AND` 零漏杀校准 + 轨迹因果归因）。
+3. 多类型金标与留出集（`review-golden` 84 条全 7 类系统特征 + `trigger-bench` 101 例 + `scope-tdd-gain` 16 例 + `review-multifile` 12 例）。
 
 ## 禁止动作
 
@@ -58,4 +48,4 @@ skill-opt/docs/runs/<run-id>-candidate.md
 
 ## 依赖边界
 
-本目录统一使用 Node.js 18+ 内置模块，不再维护 Python/`uv` 运行依赖或外部 `skillopt` 包。所有脚本不属于 hicode 运行资产，不安装到目标项目。
+`skill-opt/scripts/` 全部脚本统一使用 Node.js 18+ 内置模块，不再维护 Python/`uv` 运行依赖或旧 `skillopt` 包。按 [ADR 0008](../../docs/adr/0008-adopt-promptfoo-and-pareto-skill-opt.md)，仅在管理侧 `skill-opt/package.json` 中独立声明 `promptfoo` 作为 `devDependencies`（`skill-opt/node_modules/` 被 Git 忽略），所有运行资产、微工具与安装包继续严格保持零第三方依赖。

@@ -23,13 +23,14 @@
 # 默认只准备 46×3=138 个隔离虚构项目，无模型调用
 node skill-opt/scripts/astra-behavior-eval.js
 
-# 指定宿主（codex / claude / opencode）试跑单个场景；显式 --execute 才调用模型
+# 指定宿主（codex / deepseek / claude / opencode）试跑单个场景；显式 --execute 才调用模型
 node skill-opt/scripts/astra-behavior-eval.js --host codex --case review-names --variants candidate --execute
+node skill-opt/scripts/astra-behavior-eval.js --host deepseek --case tdd-twoturn-confirm --variants none,candidate --execute
 node skill-opt/scripts/astra-behavior-eval.js --host claude --case tdd-twoturn-confirm --variants none,baseline,candidate --baseline <冻结提交> --execute
 node skill-opt/scripts/astra-behavior-eval.js --host opencode --case tdd-fast-track-hit --variants candidate --execute
 ```
 
-各宿主默认模型由 `behavior-adapters.js` 的 `HOST_ADAPTERS` 提供（`codex` 默认 `gpt-6-astra`、`claude` 默认 `sonnet`、`opencode` 默认 `default`），均可用 `--model`、`--effort` 覆盖。通用运行 Skill 不指定模型或推理参数。
+各宿主默认模型与 Judge 配置由 `env-loader.js` 自动从仓库根目录 `.env`（已被 Git 忽略）及当前 Shell 环境变量动态解析（Shell 与 CLI 显式参数优先于 `.env`，单测模式下自动跳过仓库 `.env`）：`codex` 读取 `CODEX_MODEL`（默认 `gpt-6-astra`）、`deepseek` 读取 `DEEPSEEK_MODEL`（默认 `deepseek-flash`）、异构 Judge 读取 `JUDGE_MODEL` / `GEMINI_MODEL`（默认当前 Gemini 模型 `gemini-2.5-pro`，支持 OpenAI 兼容 HTTP、Google 原生 REST、`gemini` CLI 及 Antigravity 当前 Gemini 匿名包 `--prepare-blind-ab` / `--verify-blind-ab`）、`claude` 默认 `sonnet`、`opencode` 默认 `default`，均可用 `--model`、`--judge-model`、`--effort` 覆盖。`deepseek` 经纯 Node.js 沙箱化多步工具调用 Harness（`deepseek-harness.js`）运行，支持原生双轮会话续聊与渐进披露目录发现，且所有子 Shell 自动剥离 API Key。通用运行 Skill 不指定模型或推理参数。
 
 每次运行创建独立临时目录并打印绝对路径，不复用旧运行。每个场景只包含虚构代码，无真实凭证或外部服务。Codex 使用 `workspace-write` 沙箱与 `--ignore-user-config`；单例超时 120 秒，宿主失败立即停止后续调用。`--ignore-user-config` 不保证隔离全部全局策略，因此三组结果仅作为显式受控对比，不夸大为完全真空消融。
 
@@ -69,4 +70,4 @@ node skill-opt/scripts/astra-behavior-eval.js --host opencode --case tdd-fast-tr
 - `review-evaluator.js`：检验固定 Review 数据集的确定性报告契约与独立复核绑定。
 - `eval-judge.js`：执行 Tier 2 原子布尔 Rubric 异构 Judge 裁决、Tier 3 人工校准门禁（一致率 ≥ 90% 或 Cohen's κ ≥ 0.85）以及跨臂对比与失败根因聚类。详见 [EVALUATOR_SPEC.md](EVALUATOR_SPEC.md)。
 
-原有基于 `skillopt==0.1.0` 的单轮 Python/DeepSeek 训练入口已按 [ADR 0007](../../docs/adr/0007-adopt-agentic-eval-driven-loop.md) 清除，历史运行记录仅保留在 `archive/skill-opt/` 作追溯。
+原有微软 `skillopt==0.1.0` 单轮 Python/DeepSeek 训练链、依赖及历史产物已按 [ADR 0007](../../docs/adr/0007-adopt-agentic-eval-driven-loop.md) 与 [ADR 0008](../../docs/adr/0008-adopt-promptfoo-and-pareto-skill-opt.md) 全部清除。

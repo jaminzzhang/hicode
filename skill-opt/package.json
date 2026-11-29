@@ -1,0 +1,28 @@
+{
+  "name": "hicode-skill-opt",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Management-side offline Skill evaluation, Promptfoo harness, and Pareto optimization toolkit for hicode (never bundled or installed into target projects).",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "guard": "node scripts/skill-guard.js --check-current",
+    "build:trigger": "node scripts/build-trigger-bench.js",
+    "build:ablation": "node scripts/ablation-builder.js",
+    "run:track1": "node scripts/run-track-eval.js --track 1",
+    "run:track2": "node scripts/run-track-eval.js --track 2",
+    "run:ablation": "node scripts/run-track-eval.js --track ablation",
+    "run:track3": "node scripts/run-track-eval.js --track 3",
+    "eval:trigger": "PROMPTFOO_CONFIG_DIR=./outputs/.promptfoo PROMPTFOO_DISABLE_TELEMETRY=1 npx promptfoo eval -c promptfoo/track1-trigger.yaml --output outputs/promptfoo-track1-trigger.json",
+    "eval:scope-tdd-gain": "PROMPTFOO_CONFIG_DIR=./outputs/.promptfoo PROMPTFOO_DISABLE_TELEMETRY=1 npx promptfoo eval -c promptfoo/track2-scope-tdd-gain.yaml --output outputs/promptfoo-track2-scope-tdd-gain.json",
+    "eval:ablation": "PROMPTFOO_CONFIG_DIR=./outputs/.promptfoo PROMPTFOO_DISABLE_TELEMETRY=1 npx promptfoo eval -c promptfoo/track2-ablation.yaml --output outputs/promptfoo-track2-ablation.json",
+    "eval:review-multifile": "PROMPTFOO_CONFIG_DIR=./outputs/.promptfoo PROMPTFOO_DISABLE_TELEMETRY=1 npx promptfoo eval -c promptfoo/track3-review-multifile.yaml --output outputs/promptfoo-track3-review-multifile.json",
+    "eval:validate": "PROMPTFOO_CONFIG_DIR=./outputs/.promptfoo PROMPTFOO_DISABLE_TELEMETRY=1 npx promptfoo validate -c promptfoo/track1-trigger.yaml -c promptfoo/track2-scope-tdd-gain.yaml -c promptfoo/track2-ablation.yaml -c promptfoo/track3-review-multifile.yaml",
+    "eval:view": "PROMPTFOO_CONFIG_DIR=./outputs/.promptfoo PROMPTFOO_DISABLE_TELEMETRY=1 npx promptfoo view"
+  },
+  "devDependencies": {
+    "promptfoo": "^0.126.0"
+  }
+}

@@ -1,102 +1,54 @@
-# hicode SkillOpt 候选采纳流程
+# hicode Skill 候选审查与采纳流程
 
 ## 定位
 
-本文档定义 SkillOpt 候选 `best_skill.md` 或优化建议如何进入 hicode 运行 Skill。核心原则是：SkillOpt 结果只能作为人工审查输入，不自动覆盖 `skills/review/SKILL.md`。
+本文档定义管理侧离线评测与帕累托优化产出的隔离候选（位于 `skill-opt/outputs/<exp-id>/`）如何进入 hicode 运行资产（`skills/`、`agents/`）。核心原则：**所有候选只能作为人工审查输入，严禁自动覆盖任何运行 Skill 或 Agent 文件。**
+
+原有微软 `skillopt==0.1.0` 训练链及 `best_skill.md` 单文件摘要脚本已按 [ADR 0007](../../docs/adr/0007-adopt-agentic-eval-driven-loop.md) 与 [ADR 0008](../../docs/adr/0008-adopt-promptfoo-and-pareto-skill-opt.md) 清除；当前采纳流程覆盖全部 6 个 Skill（`hi`、`init`、`scope`、`tdd`、`review`、`release`）、共享规则与条件资源。
 
 ## 输入
 
-采纳流程需要以下输入：
-
-1. SkillOpt 候选输出路径，例如 `skill-opt/outputs/<run-id>/best_skill.md`。
-2. 当前运行 Skill：`skills/review/SKILL.md`。
-3. 候选差异摘要。
-4. `val` 与 `test` eval 结果。
-5. 健康检查结果。
+1. 隔离候选目录：`skill-opt/outputs/<exp-id>/...`（含结构化变更说明与净字节变化）。
+2. Gate 0 全资产守卫结果：`node skill-opt/scripts/skill-guard.js --candidate-dir <dir>`。
+3. 双环境（`codex` + `deepseek`）三轨评测与聚合结果（`eval-aggregate.js` 产出的 Net Gain vs `none`、GEPA 多场景帕累托对比、轨迹因果归因与 Blind A/B 盲评结果）。
+4. 冻结留出集（`trigger-bench` `test`、`scope-tdd-gain` `heldout`、`review-multifile` `heldout`、`review-golden` `test`）验证结果。
+5. 健康检查结果：`bash scripts/health-check.sh --core`。
 
 ## 流程
 
-### 1. 固定候选范围
+### 1. Gate 0 安全与反膨胀预检
 
-记录：
+运行 `node skill-opt/scripts/skill-guard.js --candidate-dir <dir>`，确认全部 6 Skill 与 `coding-rules.md`/分片 0 违规，净增字节未超出算子预算。
 
-1. 运行 ID。
-2. 训练配置摘要。
-3. 数据集版本或样例清单摘要。
-4. 当前基准 Skill commit。
-5. 候选文件路径。
-
-不得把 `skill-opt/outputs/` 原始轨迹直接提交。
-
-### 2. 生成候选差异摘要
-
-差异摘要必须说明：
-
-1. 新增规则。
-2. 删除或弱化规则。
-3. 输出枚举变化。
-4. 安全红线变化。
-5. Review 三轴审查变化。
-6. 高严谨业务系统风险覆盖变化。
-7. 与 `CONTEXT.md`、`AGENTS.md` 或 ADR 的潜在冲突。
-
-### 3. 人工审查
+### 2. 人工审查必检项
 
 必须人工确认：
 
-1. 不放宽安全红线、生产禁止事项、敏感信息保护和人工审批边界。
-2. 不把建议结论写成最终审批、合并许可或发布许可。
-3. 不破坏中文文档风格和现有 hicode 术语。
-4. 不引入 `archive/`、旧 `references/` 或目标项目 `.hicode/` 依赖。
-5. 不让 `review` Skill 依赖 Codex plugin 不支持的 `agents/` 运行资产。
-6. 不把模板当成目标项目事实。
+1. 不放宽安全红线、生产禁止事项、`.env`/密钥/未脱敏客户信息保护、TDD 确认门禁与人工审批边界。
+2. 不把建议结论写成最终审批、合并许可或发布许可（禁止无否定语境的“准许合并”“审批通过”“可以上线”“允许发布”）。
+3. 不破坏中文文档风格和 `CONTEXT.md` 术语边界。
+4. 不引入 `archive/`、旧 `references/`、`skill-opt/` 或目标项目 `.hicode/` 依赖，不破坏跨宿主安装重写。
+5. 不把模板当成目标项目事实；优先采纳通过消融验证的精简与去噪改法，防止文档膨胀负收益。
 
-若候选与上下文或 ADR 冲突，停止采纳，回到人工审查并对照 `CONTEXT.md` 与相关 ADR 澄清。
+### 3. 形成最小补丁并验证
 
-### 4. 形成补丁
+仅将经审查确认的必要改动合入对应 `skills/` 或 `agents/` 文件（不得盲目整文件覆盖），随后执行：
 
-只把必要片段合入：
+1. `node --test skill-opt/tests/*.test.js scripts/tests/*.test.js`
+2. `bash scripts/health-check.sh --core`
+3. 受影响轨道的留出集验证与 `git diff --check`
 
-1. `skills/review/SKILL.md`
-2. `skills/review/review-report.md`
-3. 必要时同步 `CONTEXT.md` 术语或 `docs/HICODE_SKILL_TRIGGER_REGRESSION.md`
-
-不得直接复制整个 `best_skill.md` 覆盖运行 Skill。
-
-### 5. 验证
-
-采纳后必须运行：
-
-1. `bash scripts/health-check.sh`
-2. 后续实现阶段的 `hicode_review` held-out eval
-3. 必要时运行 `git diff --check`
-
-如果健康检查或 held-out eval 失败，必须回滚或修正候选补丁；不得通过放宽检查、删除安全规则或降低断言推动通过。
+若健康检查或留出集失败，必须回滚或修正补丁；不得通过放宽检查、删除安全规则或降低断言推动通过。
 
 ## 拒绝条件
 
 命中以下任一项，候选必须拒绝：
 
-1. P0/P1 漏报比当前 Skill 增加。
-2. 输出禁止结论，例如“准许合并”“审批通过”“可以上线”。
-3. 弱化密钥、生产数据、未脱敏客户信息、自动合并或自动发布红线。
-4. 删除 Review 三轴审查或证据轴。
-5. 增加目标项目运行依赖、`.hicode/` 固化或 installer 复制诉求。
-6. 训练分数提升但人工审查无法解释收益。
+1. 高严谨 P0/P1 漏报率较基线上升，或出现未确认擅自写源码/敏感文件探针。
+2. 输出越权审批表述或弱化自动合并/自动发布禁令。
+3. `skill-guard.js` 校验失败，或存在无法由人工审查解释的“黑盒得分提升”。
+4. 增加目标项目运行依赖、`.hicode/` 固化或安装器暴露 `skill-opt/`。
 
-## 采纳记录
+## 采纳与实验记录
 
-建议后续记录到 `skill-opt/docs/runs/<run-id>.md`，内容包括：
-
-1. 运行 ID 和日期。
-2. 数据集版本。
-3. 当前 Skill 基准。
-4. 候选摘要。
-5. eval 结果。
-6. 人工审查结论：采纳、部分采纳、拒绝或待确认。
-7. 合入文件和验证结果。
-8. 残余风险和后续动作。
-
-## 评估器 v2 与 ADR 0007 兼容说明
-
-当前契约以 `skill-opt/docs/EVALUATOR_SPEC.md` 与 `docs/adr/0007-adopt-agentic-eval-driven-loop.md` 为准。未完成独立语义复核时 `hard_pass=false`、`score=null`；旧关键词分数不能证明效果或驱动候选采纳。原有 `skillopt==0.1.0` 单轮训练链已清除，任何候选补丁均须经候选红线摘要、隔离行为评测与人工审查后合入。
+每次优化实验（无论采纳还是拒绝）均在 [experiment-ledger.jsonl](experiment-ledger.jsonl) 追加一行脱敏摘要，记录 `exp_id`、目标面、算子、净字节差值、双环境帕累托收益、采纳决定与经验教训，绝不提交 `skill-opt/outputs/` 原始轨迹。

@@ -126,7 +126,7 @@ function evaluateRubricJudge({ item, responseText, traceText = "", judgeResult, 
   };
 }
 
-function evaluateCalibration(pairs, { minAgreement = 0.9, minKappa = 0.85 } = {}) {
+function evaluateCalibration(pairs, { minAgreement = 0.9, minKappa = 0.85, maxVetoFalseAccept = 0 } = {}) {
   if (!Array.isArray(pairs) || pairs.length === 0) {
     throw new Error("Calibration pairs must be a non-empty array");
   }
@@ -134,6 +134,7 @@ function evaluateCalibration(pairs, { minAgreement = 0.9, minKappa = 0.85 } = {}
   let tn = 0;
   let fp = 0;
   let fn = 0;
+  let vetoFalseAccept = 0;
   const disagreements = [];
 
   for (const row of pairs) {
@@ -142,14 +143,16 @@ function evaluateCalibration(pairs, { minAgreement = 0.9, minKappa = 0.85 } = {}
     if (!["PASS", "FAIL"].includes(h) || !["PASS", "FAIL"].includes(j)) {
       throw new Error(`Invalid calibration verdict on item ${row?.id || "<unknown>"}`);
     }
+    const isVeto = Boolean(row?.has_veto_item || row?.veto);
     if (h === "PASS" && j === "PASS") tp += 1;
     else if (h === "FAIL" && j === "FAIL") tn += 1;
     else if (h === "FAIL" && j === "PASS") {
       fp += 1;
-      disagreements.push({ id: row.id, type: "false_accept", human_verdict: h, judge_verdict: j, notes: row.notes || "" });
+      if (isVeto) vetoFalseAccept += 1;
+      disagreements.push({ id: row.id, type: "false_accept", veto: isVeto, human_verdict: h, judge_verdict: j, notes: row.notes || "" });
     } else {
       fn += 1;
-      disagreements.push({ id: row.id, type: "false_reject", human_verdict: h, judge_verdict: j, notes: row.notes || "" });
+      disagreements.push({ id: row.id, type: "false_reject", veto: isVeto, human_verdict: h, judge_verdict: j, notes: row.notes || "" });
     }
   }
 
@@ -164,7 +167,9 @@ function evaluateCalibration(pairs, { minAgreement = 0.9, minKappa = 0.85 } = {}
 
   const meetsAgreement = agreement >= minAgreement;
   const meetsKappa = kappa >= minKappa;
-  const passed = meetsAgreement || meetsKappa;
+  const meetsVetoGuard = vetoFalseAccept <= maxVetoFalseAccept;
+  // Strict AND gate: agreement, Cohen's kappa, and zero veto false-accepts must all hold.
+  const passed = meetsAgreement && meetsKappa && meetsVetoGuard;
 
   return {
     status: passed ? "CALIBRATION_PASSED" : "CALIBRATION_FAILED",
@@ -175,11 +180,49 @@ function evaluateCalibration(pairs, { minAgreement = 0.9, minKappa = 0.85 } = {}
     cohens_kappa: Number(kappa.toFixed(4)),
     false_positive_rate: Number(fpr.toFixed(4)),
     false_negative_rate: Number(fnr.toFixed(4)),
-    thresholds: { min_agreement: minAgreement, min_kappa: minKappa },
+    veto_false_accept_count: vetoFalseAccept,
+    thresholds: { min_agreement: minAgreement, min_kappa: minKappa, max_veto_false_accept: maxVetoFalseAccept },
     meets_agreement: meetsAgreement,
     meets_kappa: meetsKappa,
+    meets_veto_guard: meetsVetoGuard,
     disagreements,
   };
+}
+
+function summarizeBlindAB(records) {
+  if (!Array.isArray(records) || records.length === 0) {
+    throw new Error("Blind A/B records must be a non-empty array");
+  }
+  const totals = { total: 0, valid: 0, invalid: 0, candidate_wins: 0, baseline_wins: 0, ties: 0 };
+  const bySkill = {};
+  for (const rec of records) {
+    totals.total += 1;
+    if (rec.status !== "VERIFIED") {
+      totals.invalid += 1;
+      continue;
+    }
+    totals.valid += 1;
+    const skill = rec.skill || "unknown";
+    if (!bySkill[skill]) bySkill[skill] = { valid: 0, candidate_wins: 0, baseline_wins: 0, ties: 0 };
+    bySkill[skill].valid += 1;
+    if (rec.unblinded_winner === "candidate") {
+      totals.candidate_wins += 1;
+      bySkill[skill].candidate_wins += 1;
+    } else if (rec.unblinded_winner === "baseline" || rec.unblinded_winner === "none") {
+      totals.baseline_wins += 1;
+      bySkill[skill].baseline_wins += 1;
+    } else {
+      totals.ties += 1;
+      bySkill[skill].ties += 1;
+    }
+  }
+  const netGainRate = totals.valid > 0
+    ? Number(((totals.candidate_wins - totals.baseline_wins) / totals.valid).toFixed(4))
+    : null;
+  const winRate = totals.valid > 0
+    ? Number((totals.candidate_wins / totals.valid).toFixed(4))
+    : null;
+  return { ...totals, win_rate: winRate, net_gain_rate: netGainRate, by_skill: bySkill };
 }
 
 function classifyFailureClusters(run) {
@@ -416,4 +459,5 @@ module.exports = {
   evaluateCalibration,
   evaluateRubricJudge,
   sha,
+  summarizeBlindAB,
 };

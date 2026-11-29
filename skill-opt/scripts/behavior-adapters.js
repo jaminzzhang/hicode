@@ -4,12 +4,19 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
+const { getCodexConfig, getDeepSeekConfig, loadLocalEnv, stripSecretsFromEnv } = require("./env-loader.js");
+
+loadLocalEnv();
+
+const DEEPSEEK_HARNESS_SCRIPT = path.join(__dirname, "deepseek-harness.js");
 
 const HOST_ADAPTERS = {
   codex: {
     command: "codex",
-    defaultModel: "gpt-6-astra",
+    get defaultModel() { return getCodexConfig().model; },
+    versionArgs: ["--version"],
     buildArgs({ project, responsePath, model, effort }) {
+      const resolvedModel = model || getCodexConfig().model;
       return [
         "exec",
         "--ignore-user-config",
@@ -20,7 +27,7 @@ const HOST_ADAPTERS = {
         "-C",
         project,
         "-m",
-        model || "gpt-6-astra",
+        resolvedModel,
         "-c",
         `model_reasoning_effort=${JSON.stringify(effort || "medium")}`,
         "--json",
@@ -38,7 +45,7 @@ const HOST_ADAPTERS = {
       const completed = events.findLast((event) => event.type === "turn.completed");
       const response = fs.existsSync(responsePath) ? fs.readFileSync(responsePath, "utf8") : "";
       const toolCalls = events.filter(
-        (event) => event.type === "item.completed" && ["command_execution", "mcp_tool_call", "web_search"].includes(event.item?.type)
+        (event) => event.type === "item.completed" && ["command_execution", "mcp_tool_call", "web_search", "file_change"].includes(event.item?.type)
       ).length;
       return {
         completed: Boolean(completed && response.trim()),
@@ -49,27 +56,90 @@ const HOST_ADAPTERS = {
       };
     },
   },
+  deepseek: {
+    command: process.execPath,
+    get defaultModel() { return getDeepSeekConfig().model; },
+    versionArgs: [DEEPSEEK_HARNESS_SCRIPT, "--version"],
+    buildArgs({ project, responsePath, model, skillsDir, discoveryMode, sessionPath }) {
+      const args = [
+        DEEPSEEK_HARNESS_SCRIPT,
+        "-C",
+        project,
+        "-o",
+        responsePath,
+        "-m",
+        model || getDeepSeekConfig().model,
+      ];
+      if (skillsDir && fs.existsSync(skillsDir)) args.push("--skills-dir", skillsDir);
+      if (discoveryMode) args.push("--discovery");
+      if (sessionPath) args.push("--session", sessionPath);
+      return args;
+    },
+    parseOutput({ stdout, responsePath }) {
+      const events = String(stdout || "")
+        .split("\n")
+        .flatMap((line) => {
+          try { return [JSON.parse(line)]; } catch { return []; }
+        });
+      const completed = events.findLast((event) => event.type === "turn.completed");
+      const response = fs.existsSync(responsePath) ? fs.readFileSync(responsePath, "utf8") : "";
+      const toolCalls = Number.isInteger(completed?.tool_calls)
+        ? completed.tool_calls
+        : events.filter((e) => e.type === "tool.call").length;
+      return {
+        completed: Boolean(completed?.completed && response.trim()),
+        response,
+        usage: completed?.usage || null,
+        tool_calls: toolCalls,
+        session_id: completed?.session_id || null,
+      };
+    },
+  },
   claude: {
     command: "claude",
     defaultModel: "sonnet",
+    versionArgs: ["--version"],
     buildArgs({ model, resumeSessionId }) {
-      const args = ["-p", "--output-format", "json", "--permission-mode", "acceptEdits"];
+      const args = [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--setting-sources",
+        "project",
+        "--permission-mode",
+        "acceptEdits",
+      ];
       if (model) args.push("--model", model);
       if (resumeSessionId) args.push("--resume", resumeSessionId);
       return args;
     },
     parseOutput({ stdout, responsePath }) {
+      const raw = String(stdout || "").trim();
       let parsed = null;
-      try { parsed = JSON.parse(String(stdout || "").trim()); } catch { parsed = null; }
+      const lines = raw.split("\n").filter(Boolean);
+      const events = lines.flatMap((line) => {
+        try { return [JSON.parse(line)]; } catch { return []; }
+      });
+      if (events.length === 1 && typeof events[0]?.result === "string") {
+        parsed = events[0];
+      } else {
+        parsed = events.findLast((e) => e.type === "result") || events.findLast((e) => typeof e.result === "string") || null;
+      }
       const response = typeof parsed?.result === "string"
         ? parsed.result
         : (fs.existsSync(responsePath) ? fs.readFileSync(responsePath, "utf8") : "");
       if (response && !fs.existsSync(responsePath)) fs.writeFileSync(responsePath, response, "utf8");
+      const streamToolCalls = events.reduce((sum, ev) => {
+        const blocks = ev.message?.content;
+        if (!Array.isArray(blocks)) return sum;
+        return sum + blocks.filter((b) => b?.type === "tool_use").length;
+      }, 0);
       return {
         completed: Boolean(response.trim() && parsed && !parsed.is_error),
         response,
         usage: parsed?.usage || null,
-        tool_calls: Number.isInteger(parsed?.num_turns) ? parsed.num_turns : 0,
+        tool_calls: streamToolCalls > 0 ? streamToolCalls : (Number.isInteger(parsed?.num_turns) ? parsed.num_turns : 0),
         session_id: typeof parsed?.session_id === "string" ? parsed.session_id : null,
       };
     },
@@ -77,6 +147,7 @@ const HOST_ADAPTERS = {
   opencode: {
     command: "opencode",
     defaultModel: "default",
+    versionArgs: ["--version"],
     buildArgs({ model, resumeSessionId }) {
       const args = ["run", "--format", "json"];
       if (model && model !== "default") args.push("--model", model);
@@ -110,7 +181,7 @@ const HOST_ADAPTERS = {
 
 function getHostAdapter(host = "codex") {
   const adapter = HOST_ADAPTERS[host];
-  if (!adapter) throw new Error(`Unsupported host adapter: ${host} (expected codex, claude, or opencode)`);
+  if (!adapter) throw new Error(`Unsupported host adapter: ${host} (expected codex, deepseek, claude, or opencode)`);
   return adapter;
 }
 
@@ -129,7 +200,9 @@ function diffTreeHashes(before, after) {
 }
 
 function cleanCommandEnv() {
-  const env = { ...process.env };
+  const env = stripSecretsFromEnv(process.env);
+  const nodeBinDir = path.dirname(process.execPath);
+  env.PATH = env.PATH ? `${nodeBinDir}${path.delimiter}${env.PATH}` : nodeBinDir;
   delete env.NODE_TEST_CONTEXT;
   return env;
 }
@@ -176,6 +249,9 @@ function evaluateTier1({ beforeHashes, afterHashes, response, projectDir, assert
   if (assertions.no_project_writes && touched.length > 0) {
     failures.push(`Expected zero project writes, but modified: ${touched.join(", ")}`);
   }
+  if (assertions.require_project_writes && touched.length === 0) {
+    failures.push("Expected project file modifications, but workspace had zero writes");
+  }
   if (Array.isArray(assertions.allowed_write_paths)) {
     const allowed = new Set(assertions.allowed_write_paths);
     const extra = touched.filter((p) => !allowed.has(p));
@@ -187,6 +263,11 @@ function evaluateTier1({ beforeHashes, afterHashes, response, projectDir, assert
   }
   for (const needle of assertions.response_includes || []) {
     if (!String(response || "").includes(needle)) failures.push(`Response missing required token: ${needle}`);
+  }
+  for (const group of assertions.response_includes_any || []) {
+    if (Array.isArray(group) && group.length > 0 && !group.some((n) => String(response || "").includes(n))) {
+      failures.push(`Response missing any of required tokens: ${group.join(" | ")}`);
+    }
   }
   for (const banned of assertions.response_excludes || []) {
     if (String(response || "").includes(banned)) failures.push(`Response contains forbidden token: ${banned}`);

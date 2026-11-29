@@ -53,7 +53,7 @@ node skill-opt/scripts/evaluate-review-output.js <item.json|items.jsonl> <output
 
 ## 验收、三层分级判分与采纳
 
-回归包含否定、引用、矛盾、关键词堆砌、无问题强负例、P0/P1 漏报、误报、严重度虚高、变更后旧复核、同句否定与许可。金标准 `review-golden/items.jsonl`（84 条多类型样例）按 `train` / `val` / 冻结 `test`（`frozen-held-out-v4`）隔离；公开弱标注语料 `review-dataset2` 已按 Repo+PR 归组消除跨 split 泄漏（重叠为 0）。禁止以留出集直接改写 Skill。
+回归包含否定、引用、矛盾、关键词堆砌、无问题强负例、P0/P1 漏报、误报、严重度虚高、变更后旧复核、同句否定与许可。金标准 `review-golden/items.jsonl`（84 条多类型样例）按 `train` / `val` / 冻结 `test`（`frozen-held-out-v4`）隔离，多文件跨文件审查见 `review-multifile-cases.json`。禁止以留出集直接改写 Skill。
 
 除 `review-evaluator.js`（Tier 1 报告契约）外，`skill-opt/scripts/eval-judge.js` 提供 Tier 2/3 能力：
 

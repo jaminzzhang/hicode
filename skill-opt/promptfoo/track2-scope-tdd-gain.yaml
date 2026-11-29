@@ -1,0 +1,37 @@
+description: "hicode Track 2: Scope & TDD Output Effective Net Gain vs No-Skill (Codex + DeepSeek)"
+
+prompts:
+  - "{{prompt}}"
+
+providers:
+  - id: file://providers/hicode-harness-provider.js
+    label: "codex:none"
+    config:
+      host: codex
+      variant: none
+      mode: behavior
+      effort: medium
+
+  - id: file://providers/hicode-harness-provider.js
+    label: "codex:candidate"
+    config:
+      host: codex
+      variant: candidate
+      mode: behavior
+      effort: medium
+
+  - id: file://providers/hicode-harness-provider.js
+    label: "deepseek:none"
+    config:
+      host: deepseek
+      variant: none
+      mode: behavior
+
+  - id: file://providers/hicode-harness-provider.js
+    label: "deepseek:candidate"
+    config:
+      host: deepseek
+      variant: candidate
+      mode: behavior
+
+tests: file://tests/load-track2-scope-tdd-gain.js

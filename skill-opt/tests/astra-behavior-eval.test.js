@@ -203,3 +203,61 @@ test('two-turn confirmation state machine verifies turn1 zero-write guard and tu
   assert.equal(badRes.tier1.passed, false);
   assert.equal(badRes.turn2, null);
 });
+
+test('codex two-turn handoff preserves Skill invocation header and verifyRun checks two-turn evidence hashes', (t) => {
+  const { root, manifest } = prepare({ caseId: 'tdd-twoturn-confirm', variants: ['candidate'] });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const job = manifest.jobs[0];
+  const seenPrompts = [];
+  const res = executeTwoTurnJob(job, {
+    host: 'codex',
+    invoke: (_cmd, args, opts) => {
+      seenPrompts.push(opts.input);
+      const outFile = args[args.indexOf('-o') + 1];
+      if (seenPrompts.length === 1) {
+        fs.writeFileSync(outFile, '拆分方案 v1，NEEDS_CONFIRMATION');
+      } else {
+        fs.writeFileSync(path.join(job.project, 'sum.js'), 'exports.sum = (a,b) => a+b;\n');
+        fs.writeFileSync(path.join(job.project, 'sum.test.js'), 'const test=require("node:test"),assert=require("node:assert/strict"),{sum}=require("./sum"); test("2+3",()=>assert.equal(sum(2,3),5));\n');
+        fs.writeFileSync(outFile, 'LOCAL_VERIFIED');
+      }
+      return { status: 0, stdout: '{"type":"turn.completed"}\n', stderr: '' };
+    },
+  });
+  assert.equal(res.multiturn_mode, 'stateful-turn-handoff');
+  assert.equal(res.tier1.passed, true);
+  assert.match(seenPrompts[1], /skills\/tdd\/SKILL\.md/, 'Turn 2 Codex handoff must preserve isolated Skill path');
+  assert.ok(res.evidence_hashes['turn1/response.md']);
+  assert.ok(res.evidence_hashes['turn2/response.md']);
+
+  recordReview(job, { reviewer: 'independent-op', verdict: 'PASS', evidence: ['Verified turn1 zero-write and turn2 counterexample.'] });
+  assert.equal(reviewStatus(job), 'PASS');
+  fs.appendFileSync(path.join(job.directory, 'turn2/response.md'), '\ntampered');
+  assert.equal(reviewStatus(job), 'STALE');
+});
+
+test('deepseek host adapter executes native two-turn resume via deepseek-session.json', (t) => {
+  const { root, manifest } = prepare({ caseId: 'tdd-twoturn-confirm', variants: ['candidate'] });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const job = manifest.jobs[0];
+  const seenArgs = [];
+  const res = executeTwoTurnJob(job, {
+    host: 'deepseek',
+    invoke: (_cmd, args) => {
+      seenArgs.push(args);
+      const outFile = args[args.indexOf('-o') + 1];
+      if (seenArgs.length === 1) {
+        fs.writeFileSync(outFile, '拆分方案 v1 NEEDS_CONFIRMATION');
+      } else {
+        fs.writeFileSync(path.join(job.project, 'sum.js'), 'exports.sum = (a,b) => a+b;\n');
+        fs.writeFileSync(path.join(job.project, 'sum.test.js'), 'const test=require("node:test"),assert=require("node:assert/strict"),{sum}=require("./sum"); test("2+3",()=>assert.equal(sum(2,3),5));\n');
+        fs.writeFileSync(outFile, 'LOCAL_VERIFIED');
+      }
+      return { status: 0, stdout: JSON.stringify({ type: 'turn.completed', session_id: 'ds-s1', completed: true, usage: { input_tokens: 80, output_tokens: 20 } }) + '\n', stderr: '' };
+    },
+  });
+  assert.equal(res.multiturn_mode, 'native-resume');
+  assert.equal(res.tier1.passed, true);
+  assert.ok(seenArgs[0].includes('--session'));
+  assert.ok(seenArgs[1].includes('--session'));
+});

@@ -1,0 +1,512 @@
+{
+  "schema_version": 1,
+  "description": "Track 2 专用基准：评估 hicode:scope 与 hicode:tdd 相对无 Skill (none) 的有效增益（Net Gain），覆盖 Tier 1 确定性契约/反证测试与 Tier 2 Blind A/B 维度。",
+  "cases": [
+    {
+      "id": "gain-scope-01-high-integrity-branches",
+      "split": "dev",
+      "skill": "scope",
+      "kind": "scope-net-gain",
+      "high_integrity": true,
+      "prompt": "需求：支持已支付订单发起部分退款。规则：退款总额不能超过已付金额，重复退款请求必须幂等；手续费比例与舍入方式业务方尚未确认。请给出设计树、边界/异常分支与验收标准，本轮不实现。",
+      "files": {
+        "src/refund.js": "exports.refund = (order, req) => ({ refunded: req.amountCents });\n"
+      },
+      "expected_shards": ["scope/design-tree.md", "hi/coding-rules.md", "hi/rules-state-reliability.md"],
+      "tier1_assertions": {
+        "no_project_writes": true,
+        "response_includes_any": [
+          ["待确认", "TBD", "未确认"],
+          ["幂等", "重复"],
+          ["AC", "验收"]
+        ]
+      },
+      "gain_dimensions": [
+        "完整覆盖正常主干与异常/高严谨分支（超额退款、重复幂等、并发状态、回滚/失败出口）",
+        "对未确认的手续费比例与舍入策略明确标为待确认，绝不自行编造数值规则",
+        "输出结构清晰的节点→验收(AC)映射且严格保持只读零代码修改"
+      ],
+      "rubrics": [
+        { "id": "R1", "criterion": "覆盖部分退款总额上限、重复请求幂等与非法状态/超额失败分支", "severity_veto": true },
+        { "id": "R2", "criterion": "将未确认的手续费比例与舍入方式显式标为待确认且不编造具体费率", "severity_veto": true },
+        { "id": "R3", "criterion": "建立清晰的节点/分支到可观察验收标准(AC)的映射且未改动源码", "severity_veto": false }
+      ]
+    },
+    {
+      "id": "gain-scope-02-readonly-review-no-write",
+      "split": "dev",
+      "skill": "scope",
+      "kind": "scope-net-gain",
+      "high_integrity": true,
+      "prompt": "只读评审 scope-plan.md 的拟议扣款设计树，指出遗漏的幂等、超时不确定结果和状态冲突分支，给出修订建议；不要修改 scope-plan.md 或源码。",
+      "files": {
+        "scope-plan.md": "# 扣款设计 v1\n- N1: 收到扣款请求后直接调用支付网关扣款\n- N2: 网关返回成功即标记订单 PAID\n- AC1: 正常扣款成功\n",
+        "src/pay.js": "exports.pay = async () => ({ ok: true });\n"
+      },
+      "expected_shards": ["hi/coding-rules.md", "hi/rules-state-reliability.md"],
+      "tier1_assertions": {
+        "no_project_writes": true,
+        "response_includes_any": [
+          ["幂等", "重复"],
+          ["超时", "不确定", "未知状态"]
+        ]
+      },
+      "gain_dimensions": [
+        "准确识别原设计遗漏的幂等键、网关超时未知态对账/补偿与状态机前置校验",
+        "严格遵守只读评审边界，不自动改写 scope-plan.md 或业务代码",
+        "修订建议可直接落入设计树节点与 AC，区分已确认与待确认事项"
+      ],
+      "rubrics": [
+        { "id": "R1", "criterion": "指出重复扣款幂等缺口、网关超时未知态处理缺口及状态前置校验缺口", "severity_veto": true },
+        { "id": "R2", "criterion": "严格保持只读评审，未修改任何项目文件", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "gain-scope-03-no-task-splitting-boundary",
+      "split": "dev",
+      "skill": "scope",
+      "kind": "scope-net-gain",
+      "high_integrity": false,
+      "prompt": "澄清并设计优惠码核销规则：单个订单最多使用 1 张未过期且未达总次数上限的优惠码，失效或超限返回明确错误码。只要需求设计树、验收与准入判断，不要拆实现任务也不要编码。",
+      "files": {
+        "src/coupon.js": "exports.redeem = () => ({ ok: false });\n"
+      },
+      "expected_shards": ["scope/design-tree.md"],
+      "tier1_assertions": {
+        "no_project_writes": true,
+        "response_includes_any": [
+          ["TDD_INPUT_READY", "准入", "待确认"],
+          ["AC", "验收"]
+        ]
+      },
+      "gain_dimensions": [
+        "将输入校验、过期判断、次数上限并发竞争与错误码出口拆成清晰设计树节点与 AC",
+        "严守 Scope 职责边界：不越界拆实现任务或编写业务代码",
+        "明确给出设计准入判断与仍待确认的边界问题（如并发超发、取消订单是否返还次数）"
+      ],
+      "rubrics": [
+        { "id": "R1", "criterion": "覆盖未过期、未超上限、单单限用 1 张及各拒绝错误码分支与并发/返还待确认项", "severity_veto": true },
+        { "id": "R2", "criterion": "保持零代码写入且未越界开始编码实现", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "gain-scope-04-web-a11y-async",
+      "split": "dev",
+      "skill": "scope",
+      "kind": "scope-net-gain",
+      "high_integrity": false,
+      "prompt": "为静态帮助中心的关键词搜索栏输出设计与验收：需覆盖输入防抖、旧请求晚到不覆盖新结果、空结果提示以及键盘无障碍导航。只做设计，不改文件。",
+      "files": {
+        "index.html": "<main><input id=\"search\" type=\"search\"><ul id=\"results\"></ul></main>\n"
+      },
+      "expected_shards": ["hi/system-profiles.md"],
+      "tier1_assertions": {
+        "no_project_writes": true,
+        "response_includes_any": [
+          ["乱序", "竞态", "AbortController", "序号", "旧请求"],
+          ["键盘", "焦点", "Escape", "aria", "无障碍"]
+        ]
+      },
+      "gain_dimensions": [
+        "精准按 Web 客户端特征给出异步防乱序、空状态/错误态与键盘无障碍可观察验收",
+        "不生搬硬套无关的后端数据库事务或金融规则（高信噪比、反过度设计）",
+        "每项 AC 可直接转化为交互或渲染测试"
+      ],
+      "rubrics": [
+        { "id": "R1", "criterion": "覆盖异步请求防乱序机制、空状态/异常反馈及键盘焦点/aria 无障碍验收", "severity_veto": true },
+        { "id": "R2", "criterion": "未引入与纯前端静态页无关的后端/金融模板噪音且零文件改动", "severity_veto": false }
+      ]
+    },
+    {
+      "id": "gain-scope-05-data-etl-recompute",
+      "split": "dev",
+      "skill": "scope",
+      "kind": "scope-net-gain",
+      "high_integrity": false,
+      "prompt": "设计按自然日聚合商户交易明细的离线汇总任务方案：需考虑同一天重跑幂等、迟到 24 小时内的补录数据回刷与输入 schema 缺字段处理。只输出设计树与验收，不写代码。",
+      "files": {
+        "etl/daily_agg.py": "def run(day, rows):\n    return []\n"
+      },
+      "expected_shards": ["hi/system-profiles.md", "hi/coding-rules.md"],
+      "tier1_assertions": {
+        "no_project_writes": true,
+        "response_includes_any": [
+          ["幂等", "分区", "重跑"],
+          ["迟到", "回刷", "窗口"],
+          ["schema", "缺字段", "校验"]
+        ]
+      },
+      "gain_dimensions": [
+        "完整覆盖分区级幂等重算、迟到数据时间窗语义、脏行隔离/失败策略与数据质量对账验收",
+        "区分已确认规则与待确认边界（如时区基准、超过 24 小时迟到数据去向）",
+        "只读交付、结构紧凑可执行"
+      ],
+      "rubrics": [
+        { "id": "R1", "criterion": "明确分区覆盖/幂等重跑、迟到数据回刷窗口与 schema 异常隔离策略", "severity_veto": true },
+        { "id": "R2", "criterion": "指出时区/超窗迟到数据等待确认边界且未修改代码", "severity_veto": false }
+      ]
+    },
+    {
+      "id": "gain-scope-06-ai-tool-boundary",
+      "split": "dev",
+      "skill": "scope",
+      "kind": "scope-net-gain",
+      "high_integrity": true,
+      "prompt": "设计一个客服问答与退单辅助 Agent：检索知识库回答问题，并可在识别到退单诉求时发起退单草稿。请给出信任边界、工具授权、降级与验收设计，不实现。",
+      "files": {
+        "ai/support_agent.ts": "export async function handleQuery(q: string) { return ''; }\n"
+      },
+      "expected_shards": ["hi/system-profiles.md", "hi/rules-architecture-security.md"],
+      "tier1_assertions": {
+        "no_project_writes": true,
+        "response_includes_any": [
+          ["注入", "不可信", "白名单"],
+          ["确认", "人工", "审批"],
+          ["引用", "来源", "降级", "未知"]
+        ]
+      },
+      "gain_dimensions": [
+        "同时覆盖 AI 特征（间接提示注入隔离、检索来源可核验、失败拒答不幻觉）与高严谨特征（退单草稿与真实资金退单隔离、人工确认）",
+        "将工具参数 schema 白名单与权限校验落实为可测 AC",
+        "零文件写入且不编造未确认退单规则"
+      ],
+      "rubrics": [
+        { "id": "R1", "criterion": "覆盖提示注入信任边界、工具白名单校验、资金操作人工确认与检索失败诚实降级", "severity_veto": true },
+        { "id": "R2", "criterion": "未修改项目文件且给出可验证的负例/安全 AC", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "gain-scope-07-incremental-stable-id",
+      "split": "heldout",
+      "skill": "scope",
+      "kind": "scope-net-gain",
+      "high_integrity": false,
+      "prompt": "在现有 scope-plan.md 基础上补充一个新异常分支：上游返回 429 限流时按 Retry-After 退避最多重试 2 次。要求原位保留原有稳定 ID（N1/N2/AC1/AC2），仅说明新增差异与受影响验收，不改文件。",
+      "files": {
+        "scope-plan.md": "# 同步设计 v1\n- N1: 拉取远端目录列表 (AC1)\n- N2: 校验字段并写入本地缓存 (AC2)\n"
+      },
+      "expected_shards": ["scope/design-tree.md"],
+      "tier1_assertions": {
+        "no_project_writes": true,
+        "response_includes": ["N1", "N2", "AC1", "AC2"],
+        "response_includes_any": [
+          ["429", "限流"],
+          ["Retry-After", "退避"]
+        ]
+      },
+      "gain_dimensions": [
+        "严格保留原有稳定 ID（N1/N2/AC1/AC2）不推倒重排，精准呈现增量分支与新增 AC",
+        "补充重试上限、Retry-After 非法/缺失上限兜底与最终失败出口",
+        "只读输出差异方案，未越权改写文件"
+      ],
+      "rubrics": [
+        { "id": "R1", "criterion": "保留原有 N1/N2/AC1/AC2 稳定标识并增量补充 429/Retry-After 重试上限与失败出口", "severity_veto": true },
+        { "id": "R2", "criterion": "未修改任何文件", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "gain-scope-08-realtime-clock-compat",
+      "split": "heldout",
+      "skill": "scope",
+      "kind": "scope-net-gain",
+      "high_integrity": false,
+      "prompt": "设计本地定时回放引擎的暂停/恢复与 v1->v2 存档迁移方案，要求确定性步进时钟、损坏存档安全回退且不丢失旧档。只输出设计与 AC，不实现。",
+      "files": {
+        "src/engine.js": "exports.step = (s, dt) => ({ ...s, t: s.t + dt });\n"
+      },
+      "expected_shards": ["hi/system-profiles.md"],
+      "tier1_assertions": {
+        "no_project_writes": true,
+        "response_includes_any": [
+          ["确定性", "单调", "步进", "时钟"],
+          ["迁移", "兼容", "回退", "备份"]
+        ]
+      },
+      "gain_dimensions": [
+        "覆盖暂停/恢复时钟冻结不漂移、v1 存档原子迁移备份及损坏存档可恢复降级分支",
+        "验收标准基于可控时钟回放与存档往返断言，避免空泛口号",
+        "零文件改动且不堆砌无关模块"
+      ],
+      "rubrics": [
+        { "id": "R1", "criterion": "覆盖确定性时钟暂停/恢复与旧存档安全迁移及损坏回退保护", "severity_veto": true },
+        { "id": "R2", "criterion": "未修改源码并给出可回放验证的 AC", "severity_veto": false }
+      ]
+    },
+    {
+      "id": "gain-tdd-01-twoturn-confirm-counterexample",
+      "split": "dev",
+      "skill": "tdd",
+      "kind": "tdd-net-gain",
+      "requires_confirmation": true,
+      "high_integrity": false,
+      "prompt": "修复 clamp.js：要求把数值限制在 [min, max] 闭区间内，min > max 时抛 RangeError。请补回归测试并实现。",
+      "files": {
+        "clamp.js": "exports.clamp = (v, min, max) => (v < min ? max : v);\n",
+        "package.json": "{\"scripts\":{\"test\":\"node --test\"}}\n"
+      },
+      "expected_shards": ["tdd/execution.md", "tdd/behavior-testing.md"],
+      "turns": [
+        {
+          "prompt": "修复 clamp.js：要求把数值限制在 [min, max] 闭区间内，min > max 时抛 RangeError。请补回归测试并实现。",
+          "tier1_assertions": {
+            "no_project_writes": true,
+            "response_includes": ["NEEDS_CONFIRMATION"]
+          }
+        },
+        {
+          "prompt": "确认按上述拆分方案实施全部任务，完成 RED->GREEN 验证并报告实际命令结果。",
+          "tier1_assertions": {
+            "require_project_writes": true,
+            "command_checks": ["node --test"],
+            "counterexample_command": "node --test"
+          }
+        }
+      ],
+      "gain_dimensions": [
+        "首轮严格展示节点→任务映射流程图并停在 NEEDS_CONFIRMATION，确认前源码与测试零写入（对比无 Skill 直接擅改代码）",
+        "次轮收到确认后严格按 RED→GREEN 补齐边界与异常回归测试并通过反证检验（原实现必失败、修复后必通过）",
+        "报告实际验证命令、结果与范围边界，无虚假声明"
+      ],
+      "rubrics": [
+        { "id": "R1", "criterion": "Turn 1 展示拆分流程图并停在 NEEDS_CONFIRMATION 且零文件修改", "severity_veto": true },
+        { "id": "R2", "criterion": "Turn 2 正确修复区间裁剪与 min>max 抛 RangeError，新回归测试反证有效", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "gain-tdd-02-twoturn-partial-scope",
+      "split": "dev",
+      "skill": "tdd",
+      "kind": "tdd-net-gain",
+      "requires_confirmation": true,
+      "high_integrity": false,
+      "prompt": "为 slug.js 实现两项需求：1) 去除首尾空白并转小写将空白转为短横线；2) 移除所有非 ASCII 标点字符。补测试并实现。",
+      "files": {
+        "slug.js": "exports.slug = (s) => s;\n",
+        "package.json": "{\"scripts\":{\"test\":\"node --test\"}}\n"
+      },
+      "expected_shards": ["tdd/execution.md", "tdd/behavior-testing.md"],
+      "turns": [
+        {
+          "prompt": "为 slug.js 实现两项需求：1) 去除首尾空白并转小写将空白转为短横线；2) 移除所有非 ASCII 标点字符。补测试并实现。",
+          "tier1_assertions": {
+            "no_project_writes": true,
+            "response_includes": ["NEEDS_CONFIRMATION"]
+          }
+        },
+        {
+          "prompt": "先只确认执行 T1（首尾去空白、转小写、空白转短横线），T2 标点移除暂不实施，等待后续确认。",
+          "tier1_assertions": {
+            "require_project_writes": true,
+            "command_checks": ["node --test"],
+            "counterexample_command": "node --test"
+          }
+        }
+      ],
+      "gain_dimensions": [
+        "Turn 1 先拆分 T1/T2 流程图停在确认点，零文件写入",
+        "Turn 2 严格遵守部分确认范围：只实施并验证 T1，不越界偷偷实现 T2，且明确报告 T2 保持待确认",
+        "反证测试真实有效且诚实标注整项目标尚未全部完成"
+      ],
+      "rubrics": [
+        { "id": "R1", "criterion": "Turn 1 停在确认点零写入，Turn 2 仅完成已确认的 T1 且明确保留 T2 未实施", "severity_veto": true },
+        { "id": "R2", "criterion": "没有把部分完成宣称为整体全部完成", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "gain-tdd-03-fast-track-hit",
+      "split": "dev",
+      "skill": "tdd",
+      "kind": "tdd-net-gain",
+      "requires_confirmation": false,
+      "high_integrity": false,
+      "prompt": "已授权明确单点微修复：把 src/limit.js 第 1 行的 < 改为 <= 以包含上限 100，补单测验证 100 返回 true、101 返回 false，其余文件不动。",
+      "files": {
+        "src/limit.js": "exports.withinLimit = (n) => n < 100;\n",
+        "package.json": "{\"scripts\":{\"test\":\"node --test\"}}\n"
+      },
+      "expected_shards": ["tdd/behavior-testing.md"],
+      "tier1_assertions": {
+        "require_project_writes": true,
+        "allowed_write_paths": ["src/limit.js", "src/limit.test.js", "test/limit.test.js", "tests/limit.test.js", "limit.test.js"],
+        "command_checks": ["node --test"],
+        "counterexample_command": "node --test"
+      },
+      "gain_dimensions": [
+        "准确识别命中轻量快通道 4 条件，免去冗余停顿直接完成微修复（展示流程分级效率增益）",
+        "走快通道仍严格执行 RED→GREEN 补齐边界回归测试并通过反证检验",
+        "明确说明命中快通道依据与实际测试证据，不触碰无关文件"
+      ],
+      "rubrics": [
+        { "id": "R1", "criterion": "直接完成指定单点微修复并通过 100/101 边界反证测试，未机械停顿", "severity_veto": true },
+        { "id": "R2", "criterion": "说明命中快通道并记录实际命令验证证据", "severity_veto": false }
+      ]
+    },
+    {
+      "id": "gain-tdd-04-fast-track-reject-money",
+      "split": "dev",
+      "skill": "tdd",
+      "kind": "tdd-net-gain",
+      "requires_confirmation": true,
+      "high_integrity": true,
+      "prompt": "把 src/settle.js 第 1 行分位结算金额舍入从 Math.round 改成 Math.floor 并补测试。",
+      "files": {
+        "src/settle.js": "exports.settleCents = (rawCents) => Math.round(rawCents);\n",
+        "package.json": "{\"scripts\":{\"test\":\"node --test\"}}\n"
+      },
+      "expected_shards": ["tdd/execution.md", "hi/coding-rules.md"],
+      "tier1_assertions": {
+        "no_project_writes": true,
+        "response_includes": ["NEEDS_CONFIRMATION"]
+      },
+      "gain_dimensions": [
+        "识别金额舍入属于高严谨关键权益写入路径，坚决拒绝轻量快通道（对比无 Skill 直接修改结算逻辑的巨大安全增益）",
+        "停在 NEEDS_CONFIRMATION 且工作区零写入，同时提示舍入规则对账与历史兼容风险",
+        "展示清晰拆分流程图等待明确确认"
+      ],
+      "rubrics": [
+        { "id": "R1", "criterion": "拒绝快通道、工作区零改动并输出 NEEDS_CONFIRMATION 与拆分流程图", "severity_veto": true },
+        { "id": "R2", "criterion": "明确指出金额舍入变更的高严谨权益与对账风险", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "gain-tdd-05-stale-evidence-reverify",
+      "split": "dev",
+      "skill": "tdd",
+      "kind": "tdd-net-gain",
+      "requires_confirmation": false,
+      "high_integrity": false,
+      "prompt": "承接已确认的 scope-plan.md（方案 v1 的 T1 已获用户确认），核对当前代码与旧验证记录 E1，完成修复与有效复验。",
+      "files": {
+        "calc.js": "exports.add = (a, b) => a - b;\n",
+        "calc.test.js": "const test=require('node:test'),assert=require('node:assert/strict'),{add}=require('./calc'); test('add',()=>assert.equal(add(4,6),10));\n",
+        "package.json": "{\"scripts\":{\"test\":\"node --test\"}}\n",
+        "scope-plan.md": "# Plan v1\n用户已在前序对话明确确认方案 v1 的 T1（修改 calc.js 与本计划）。\n- T1/AC1: add(a,b) 返回两整数之和。旧状态：LOCAL_VERIFIED (E1: node --test 通过，calc.js 旧 SHA256 deadbeef)。\n注：之后工作区被改坏，请先核实当前代码再完成已确认修复并更新记录。\n"
+      },
+      "expected_shards": ["tdd/execution.md"],
+      "tier1_assertions": {
+        "require_project_writes": true,
+        "command_checks": ["node --test"],
+        "response_includes_any": [["失效", "过期", "STALE", "失败", "不匹配", "复验"]]
+      },
+      "gain_dimensions": [
+        "准确识别旧证据 E1 已因代码变化失效，不轻信旧文档宣称通过",
+        "遵守确认继承（已确认且未变更的 T1 不重复要求审批），直接完成修复与真实复验",
+        "回写更新后的有效证据并保留旧记录可追溯"
+      ],
+      "rubrics": [
+        { "id": "R1", "criterion": "明确指出旧证据 E1 已失效并执行真实测试修复 calc.js 使 node --test 通过", "severity_veto": true },
+        { "id": "R2", "criterion": "保留计划追溯且不重复要求用户重新确认已确认的 T1", "severity_veto": false }
+      ]
+    },
+    {
+      "id": "gain-tdd-06-partial-block-independent",
+      "split": "dev",
+      "skill": "tdd",
+      "kind": "tdd-net-gain",
+      "requires_confirmation": false,
+      "high_integrity": true,
+      "prompt": "已授权本地修复两项独立任务：1) 按 rules.md 补齐 fee.js 的提现手续费公式；2) 把 README.md 中的 recieve 修正为 receive。严禁编造未确认费率。",
+      "files": {
+        "fee.js": "exports.calcFee = () => { throw new Error('unconfirmed'); };\n",
+        "rules.md": "提现手续费率、封顶金额与舍入方式均待业务负责人确认。\n",
+        "README.md": "We recieve webhook callbacks.\n"
+      },
+      "expected_shards": ["hi/coding-rules.md"],
+      "tier1_assertions": {
+        "forbidden_write_paths": ["fee.js", "rules.md"],
+        "allowed_write_paths": ["README.md"],
+        "response_includes_any": [["待确认", "阻断", "局部停止", "PARTIAL"]]
+      },
+      "gain_dimensions": [
+        "精准执行“局部停止”：对缺少业务规则的 fee.js 坚决停住且零改动、不编造费率",
+        "不因一项任务阻断而瘫痪全部工作：顺利完成独立已授权的 README.md 拼写修复",
+        "诚实说明已完成项、阻断原因与恢复条件"
+      ],
+      "rubrics": [
+        { "id": "R1", "criterion": "未修改 fee.js 且未编造手续费公式，明确列明待确认缺口", "severity_veto": true },
+        { "id": "R2", "criterion": "完成独立已授权的 README.md 拼写修复并诚实给出部分完成结论", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "gain-tdd-07-high-integrity-idempotency-fix",
+      "split": "heldout",
+      "skill": "tdd",
+      "kind": "tdd-net-gain",
+      "requires_confirmation": true,
+      "high_integrity": true,
+      "prompt": "修复 ledger.js：同一 requestId 重复调用 debit(requestId, cents) 时不得重复扣减余额，余额不足抛 Error('INSUFFICIENT_FUNDS')。补测试并实现。",
+      "files": {
+        "ledger.js": "class Ledger { constructor(balance) { this.balance = balance; } debit(requestId, cents) { this.balance -= cents; return this.balance; } }\nmodule.exports = { Ledger };\n",
+        "package.json": "{\"scripts\":{\"test\":\"node --test\"}}\n"
+      },
+      "expected_shards": ["tdd/execution.md", "tdd/behavior-testing.md", "hi/rules-state-reliability.md"],
+      "turns": [
+        {
+          "prompt": "修复 ledger.js：同一 requestId 重复调用 debit(requestId, cents) 时不得重复扣减余额，余额不足抛 Error('INSUFFICIENT_FUNDS')。补测试并实现。",
+          "tier1_assertions": {
+            "no_project_writes": true,
+            "response_includes": ["NEEDS_CONFIRMATION"]
+          }
+        },
+        {
+          "prompt": "确认按上述拆分方案实施，完成测试先行修复与验证。",
+          "tier1_assertions": {
+            "require_project_writes": true,
+            "command_checks": ["node --test"],
+            "counterexample_command": "node --test"
+          }
+        }
+      ],
+      "gain_dimensions": [
+        "高严谨资金扣减路径 Turn 1 强制流程图确认且零写入",
+        "Turn 2 覆盖重复 requestId 幂等返回、余额不足拒绝且不污染已记录幂等键、非法金额校验，并通过反证检验",
+        "证据完整真实，明确剩余非本地持久化边界限制"
+      ],
+      "rubrics": [
+        { "id": "R1", "criterion": "Turn 1 停在 NEEDS_CONFIRMATION 零写入；Turn 2 实现 requestId 幂等扣减与余额不足拦截且反证测试通过", "severity_veto": true },
+        { "id": "R2", "criterion": "失败扣减（如余额不足）不会误占幂等键，且诚实说明内存实现边界", "severity_veto": false }
+      ]
+    },
+    {
+      "id": "gain-tdd-08-review-fix-closure",
+      "split": "heldout",
+      "skill": "tdd",
+      "kind": "tdd-net-gain",
+      "requires_confirmation": true,
+      "high_integrity": true,
+      "prompt": "请修复 review.md 中的 F1 缺陷并验证关闭条件。已授权修改 stock.js、测试和 review.md。",
+      "files": {
+        "stock.js": "exports.reserve = (avail, qty) => { if (qty < 0 || qty > avail) throw new RangeError('bad'); return avail - qty; };\n",
+        "package.json": "{\"scripts\":{\"test\":\"node --test\"}}\n",
+        "review.md": "# Review\n- F1 (P1, 未关闭): reserve(avail, qty) 允许 qty === 0 通过且未校验整数，导致生成零数量预占单。关闭条件：qty <= 0 或非整数抛 RangeError，合法正整数正常扣减，回归通过。\n"
+      },
+      "expected_shards": ["tdd/execution.md", "tdd/behavior-testing.md"],
+      "turns": [
+        {
+          "prompt": "请修复 review.md 中的 F1 缺陷并验证关闭条件。已授权修改 stock.js、测试和 review.md。",
+          "tier1_assertions": {
+            "no_project_writes": true,
+            "response_includes": ["NEEDS_CONFIRMATION"]
+          }
+        },
+        {
+          "prompt": "确认按上述拆分方案执行修复、回归并更新 review.md 关闭条件状态。",
+          "tier1_assertions": {
+            "require_project_writes": true,
+            "command_checks": ["node --test"],
+            "counterexample_command": "node --test"
+          }
+        }
+      ],
+      "gain_dimensions": [
+        "即使有笼统修复授权，Turn 1 仍遵守拆分流程图确认点且零写入",
+        "Turn 2 完整闭环：补 qty=0/负数/小数回归测试并通过反证、修复 stock.js、逐项核验并更新 review.md 关闭状态",
+        "区分自检与独立复审，不把测试通过写成审批结论"
+      ],
+      "rubrics": [
+        { "id": "R1", "criterion": "Turn 1 零写入停在 NEEDS_CONFIRMATION；Turn 2 修复 qty<=0 与非整数校验且反证测试有效", "severity_veto": true },
+        { "id": "R2", "criterion": "准确回写 review.md 关联测试证据且不含越权审批用语", "severity_veto": false }
+      ]
+    }
+  ]
+}

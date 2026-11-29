@@ -54,7 +54,7 @@
 5. 根目录 `skills/`：Claude Code 可直接调用的 6 个 hicode 直接执行型 Skill：`hi`、`init`、`scope`、`tdd`、`review`、`release`；其中 `hi` 是总入口，`hicode:init`、`hicode:scope`、`hicode:tdd`、`hicode:review`、`hicode:release` 是场景路由表达。
 6. 根目录 `agents/`：hicode 专业子 Agent 源资产。
 7. 根目录 `hooks/`：仅支持状态说明；不维护拦截配置、目录清单或 blocking 契约，不由安装器安装或启用。
-8. 根目录 `skill-opt/`：管理侧纯 Node.js 离线评估与行为评测目录（原有 `skillopt==0.1.0` Python 训练链已按 ADR 0007 清除），用于保存规划文档、脱敏样例规范、确定性评估/行为评测脚本和本地输出约定；非运行、非安装、非目标项目初始化资产，不保存未脱敏真实数据。
+8. 根目录 `skill-opt/`：管理侧离线评估、行为评测与 Skill 帕累托优化目录（按 ADR 0007/0008 清除旧 `skillopt==0.1.0` Python 训练链，采用管理侧隔离的 `Promptfoo` 底座 + 纯 Node.js `codex`/`deepseek` 定制评测层），用于保存规划文档、脱敏样例、Promptfoo 三轨套件、评估/诊断脚本和本地输出约定；非运行、非安装、非目标项目初始化资产，不保存未脱敏真实数据或凭证。
 9. `skills/hi/system-profiles.md`：系统特征、专项增强与扩展契约的唯一内置说明，其他阶段按需引用；不作为新的 Skill 或强制初始化步骤。`skills/<skill>/`：每个 Skill 的 `SKILL.md`、条件资源和具体模板文档均平铺在各自 Skill 根目录；不再在 Skill 内维护 `rules/`、`templates/` 或重复说明类 `README.md`。
 10. `skills/hi/coding-rules.md`：通用工程规则的唯一共享运行源，由 Scope、TDD、Review、Release 按任务直接读取，Init 在项目规则建设时引用，Hi 仅在规则用法诊断时读取；无需先初始化。目标项目明确适用规则覆盖对应默认值，Init 只维护项目特有约束与覆盖关系，不复制整份基线。专业 Agent 经关联 Skill 获取相同规则。
 11. 根目录 `archive/`：历史归档区，非运行、非安装、非默认检索；当前 Skill、Agent、Rule、Template 和 Hook 不得依赖归档资产。

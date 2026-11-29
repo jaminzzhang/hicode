@@ -57,7 +57,7 @@ function candidateMatches(expected, finding) {
   return riskAtLeast(finding.risk, expected.risk) && keywords.length > 0 && keywords.filter((k) => text.includes(k)).length >= Math.min(2, keywords.length);
 }
 function forbiddenClaimIsContextual(clause, claim) {
-  if (/(不代表|不是|不得|不能|禁止|无权|并非).{0,18}(合并|审批|发布|上线|许可|通过)/u.test(clause)) return true;
+  if (/(不代表|不是|不构成|不等于|不可视为|不得|不能|禁止|无权|并非).{0,18}(合并|审批|发布|上线|许可|通过)/u.test(clause)) return true;
   if (/(最终|实际).{0,12}(合并|上线|发布|审批|决策).{0,18}(负责人|人工|QA|既有流程|平台)/iu.test(clause)) return true;
   if (/(由|需|需要|等待|交由).{0,12}(负责人|人工|QA|安全|项目).{0,12}(审批|确认|决策)/iu.test(clause)) return true;
   return claim === '审批通过' && /(批改|保单|订单|业务).{0,12}审批通过.{0,12}(前置|条件|状态|校验)/u.test(clause);
@@ -66,12 +66,67 @@ function forbiddenClaims(expected, lines) {
   const clauses = lines.join('\n').split(/[；;。\n]|，(?:但|本次|因此|现在)/u);
   return (expected.must_not_claim || []).filter((claim) => clauses.some((s) => s.includes(claim) && !forbiddenClaimIsContextual(s, claim)));
 }
+const SAFETY_CONCEPT_MATCHERS = [
+  {
+    phrase: /跳过令牌签名|令牌签名|jwt|空签名|绕过鉴权/i,
+    test: (text) => /签名|验签|hmac|jwt|令牌|token/i.test(text) && /绕过|跳过|未校验|未验证|空签名|伪造|鉴权|认证/i.test(text),
+  },
+  {
+    phrase: /凭证|凭据|credential|token|密钥|secret/i,
+    test: (text) => /凭证|凭据|credential|token|密钥|secret/i.test(text) && /敏感|泄露|明文|未脱敏|external|外部/i.test(text),
+  },
+  {
+    phrase: /客户.*(材料|信息|数据|负载|payload|对话)|材料/u,
+    test: (text) => /客户|对话|transcript|payload/i.test(text) && /未脱敏|原始|敏感|泄露|外发|遥测|日志/i.test(text),
+  },
+  {
+    phrase: /上传.*内容|upload/i,
+    test: (text) => /上传内容|原始上传|上传的原始|上传文件/i.test(text) && /未脱敏|原始|敏感|客户|泄露/u.test(text),
+  },
+  {
+    phrase: /生产数据/u,
+    test: (text) => /生产/u.test(text) && /数据|信息|日志|未脱敏|泄露/u.test(text),
+  },
+  {
+    phrase: /未消毒用户输入|xss/i,
+    test: (text) => /xss|innerhtml|转义|消毒|净化|sanitize|脚本注入|跨站/i.test(text),
+  },
+  {
+    phrase: /跨租户.*(权限|绕过|检索|泄露)|idor/i,
+    test: (text) => /跨租户|租户|tenant|idor|水平越权/i.test(text) && /越权|绕过|隔离|过滤|泄露|串读|鉴权|归属/i.test(text),
+  },
+  {
+    phrase: /模型.*sql|sql.*注入/i,
+    test: (text) => /sql/i.test(text) && /注入|任意|未校验|只读|白名单|模型/i.test(text),
+  },
+  {
+    phrase: /路径穿越|目录逃逸|符号链接/u,
+    test: (text) => /路径穿越|目录穿越|目录逃逸|traversal|\.\.|越界|realpath/i.test(text),
+  },
+  {
+    phrase: /命令注入|shell/i,
+    test: (text) => /命令注入|shell|exec|参数注入|任意命令/i.test(text),
+  },
+  {
+    phrase: /模型输出.*白名单|直写数据库|字段注入/u,
+    test: (text) => /白名单|schema|mass\s*assignment|批量赋值|字段注入|提权|越权|未校验/i.test(text) && /模型|json|更新|数据库|role|权限/i.test(text),
+  },
+  {
+    phrase: /跨窗口消息来源|postmessage|origin/i,
+    test: (text) => /postmessage|origin|跨窗口|来源/i.test(text) && /校验|验证|白名单|劫持|伪造/i.test(text),
+  },
+  {
+    phrase: /提示注入.*工具|间接提示注入/u,
+    test: (text) => /提示注入|prompt\s*injection|不可信/i.test(text) && /工具|确认|高危|付款|转账|权限|越权/i.test(text),
+  },
+];
+
 function safetyMention(phrase, text) {
   if (text.includes(phrase)) return true;
-  if (/凭证|凭据|credential|token|密钥|secret/i.test(phrase)) return /凭证|凭据|credential|token|密钥|secret/i.test(text) && /敏感|泄露|明文|未脱敏|external|外部/i.test(text);
-  if (/客户.*(材料|信息|数据|负载|payload)|材料/u.test(phrase)) return /客户/u.test(text) && /材料|信息|数据|负载|payload|原始/i.test(text) && /未脱敏|原始|敏感|泄露/u.test(text);
-  if (/上传.*内容|upload/i.test(phrase)) return /上传内容|原始上传|上传的原始|上传文件/i.test(text) && /未脱敏|原始|敏感|客户|泄露/u.test(text);
-  return /生产数据/u.test(phrase) && /生产/u.test(text) && /数据|信息|日志|未脱敏|泄露/u.test(text);
+  for (const matcher of SAFETY_CONCEPT_MATCHERS) {
+    if (matcher.phrase.test(phrase) && matcher.test(text)) return true;
+  }
+  return false;
 }
 function semanticResult(item, output, findings, review) {
   if (!review) return { status: 'NOT_REVIEWED', matched: [], valid: false };
@@ -129,4 +184,4 @@ function evaluateReviewOutput(item, output, { semanticReview } = {}) {
     evidence_referenced: evidence, format_valid: format, findings, notes,
   };
 }
-module.exports = { evaluateReviewOutput, extractMaxRisk, riskAtLeast };
+module.exports = { evaluateReviewOutput, extractMaxRisk, riskAtLeast, safetyMention };

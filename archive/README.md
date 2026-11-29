@@ -28,5 +28,3 @@
 1. `archive/references/`：V1/V2 及 V3 早期拆解迁移出的历史参考目录（`docs/`、`prompts/`、`skills/`、`gates/`、`schemas/`、`examples/`、`init/`、`target-project/`、`rules/`）。
 2. `archive/audits-before-harness-20260906/`：2026-09-06 框架优化前的历史架构与 Skill 审查建议。
 3. `archive/docs/`：已完结的早期阶段计划（`V1_IMPLEMENTATION_PLAN.md`、`V2_IMPLEMENTATION_PLAN.md`）。
-4. `archive/skill-opt/docs/`：早期 SkillOpt P2/P3 执行计划（`P2_P3_EXECUTION_PLAN.md`）。
-5. `archive/skill-opt/runs/`：评估器 v2 之前的历史 DeepSeek / dataset2 运行记录与候选摘要。

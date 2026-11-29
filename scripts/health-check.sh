@@ -289,11 +289,23 @@ check_no_match \
 
 check_cmd \
   "skill-opt script syntax is valid" \
-  bash -c "for f in skill-opt/scripts/*.js; do node --check \"\$f\" || exit 1; done"
+  bash -c "for f in skill-opt/scripts/*.js skill-opt/promptfoo/providers/*.js skill-opt/promptfoo/assertions/*.js skill-opt/promptfoo/tests/*.js; do node --check \"\$f\" || exit 1; done"
 
 check_cmd \
-  "retired Python SkillOpt training chain is absent" \
-  bash -c "for p in pyproject.toml uv.lock .python-version skill-opt/configs skill-opt/scripts/python skill-opt/tests/python skill-opt/scripts/run-review-train.py skill-opt/scripts/run-review-skillopt-eval.py skill-opt/scripts/run-review-train-deepseek.sh skill-opt/tests/test_deepseek_wrapper.sh; do [ ! -e \"\$p\" ] || exit 1; done"
+  "skill-opt Promptfoo package and node_modules remain management-side isolated" \
+  bash -c "[ -f skill-opt/package.json ] && [ ! -e package.json ] && git check-ignore -q skill-opt/node_modules/promptfoo"
+
+check_cmd \
+  "skill-opt universal 6-skill safety and anti-bloat guard passes" \
+  node skill-opt/scripts/skill-guard.js --check-current
+
+check_cmd \
+  "skill-opt Track 1-3 datasets and 46 behavior cases have complete Tier 1 and rubric coverage" \
+  node -e "const fs=require('node:fs'); const trig=JSON.parse(fs.readFileSync('skill-opt/data/trigger-bench.json','utf8')); const gain=JSON.parse(fs.readFileSync('skill-opt/data/scope-tdd-gain-cases.json','utf8')); const mf=JSON.parse(fs.readFileSync('skill-opt/data/review-multifile-cases.json','utf8')); const beh=JSON.parse(fs.readFileSync('skill-opt/data/astra-behavior-cases.json','utf8')); if (trig.cases.length<100) process.exit(1); if (gain.cases.filter(c=>c.skill==='scope').length<8 || gain.cases.filter(c=>c.skill==='tdd').length<8) process.exit(1); if (mf.cases.length<12 || mf.cases.filter(c=>c.is_negative).length<6) process.exit(1); if (!beh.cases.every(c=>(c.tier1_assertions || (c.turns && c.turns.some(t=>t.tier1_assertions))) && Array.isArray(c.rubrics) && c.rubrics.length>=2)) process.exit(1);"
+
+check_cmd \
+  "retired Microsoft SkillOpt dependencies, wrappers and run artifacts are absent" \
+  bash -c "for p in .venv pyproject.toml uv.lock .python-version archive/skill-opt skill-opt/configs skill-opt/scripts/python skill-opt/tests/python skill-opt/scripts/run-review-train.py skill-opt/scripts/run-review-skillopt-eval.py skill-opt/scripts/run-review-train-deepseek.sh skill-opt/tests/test_deepseek_wrapper.sh skill-opt/scripts/review-candidate.js skill-opt/scripts/summarize-review-candidate.js skill-opt/data/review-dataset2 skill-opt/scripts/build-review-dataset2.js skill-opt/scripts/review-dataset2-transform.js; do [ ! -e \"\$p\" ] || exit 1; done"
 
 check_cmd \
   "skill-opt unit tests pass" \
@@ -321,16 +333,8 @@ check_cmd \
   node -e "const {readJsonlFile}=require('./skill-opt/scripts/review-dataset.js'); const items=readJsonlFile('skill-opt/data/review-golden/items.jsonl').map(r=>r.item); if (items.length<80) process.exit(1); const profiles=['web-client','service','data','ai','library-tool','realtime','high-integrity']; for (const s of ['train','val','test']) { const sub=items.filter(x=>x.split===s); if (!sub.some(x=>x.tags.includes('negative-clean'))) process.exit(1); for (const p of profiles) { if (!sub.some(x=>x.system_profile===p)) process.exit(1); } } if (!items.every(x=>Array.isArray(x.rubrics)&&x.rubrics.length>=2)) process.exit(1);"
 
 check_cmd \
-  "skill-opt public corpus validates honestly with zero cross-split PR overlap" \
-  node -e "const {readJsonlFile,validateDataset}=require('./skill-opt/scripts/review-dataset.js'); const items=readJsonlFile('skill-opt/data/review-dataset2/items.jsonl').map(r=>r.item); const r=validateDataset(items,{profile:'public-corpus'}); const o=r.diagnostics.pr_overlap_between_splits; if (!r.valid || o.train_val!==0 || o.train_test!==0 || o.val_test!==0) process.exit(1);"
-
-check_cmd \
   "skill-opt judge calibration gate passes agreement and kappa thresholds" \
   node skill-opt/scripts/eval-judge.js --calibrate skill-opt/data/judge-calibration.json
-
-check_cmd \
-  "skill-opt candidate summary handles missing candidate" \
-  bash -c "tmp=\"\$(mktemp -d)\"; trap 'rm -rf \"\$tmp\"' EXIT; node skill-opt/scripts/summarize-review-candidate.js health-check-missing --outputs-root \"\$tmp/outputs\" --docs-runs-dir \"\$tmp/docs/runs\" >/dev/null; grep -q 'WAIT_FOR_CANDIDATE' \"\$tmp/docs/runs/health-check-missing-candidate.md\""
 
 check_cmd "deferred Hook directory contains only support status" node -e "const fs=require('fs'); const files=fs.readdirSync('hooks'); if (files.length!==1 || files[0]!=='README.md') process.exit(1);"
 check_cmd "install.sh shell syntax is valid" bash -n install.sh

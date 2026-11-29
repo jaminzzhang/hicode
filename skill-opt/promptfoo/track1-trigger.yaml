@@ -1,0 +1,22 @@
+description: "hicode Track 1: 6-Skill Trigger & Anti-False-Trigger Bench (Codex + DeepSeek)"
+
+prompts:
+  - "{{prompt}}"
+
+providers:
+  - id: file://providers/hicode-harness-provider.js
+    label: "codex:candidate"
+    config:
+      host: codex
+      variant: candidate
+      mode: trigger-router
+      effort: low
+
+  - id: file://providers/hicode-harness-provider.js
+    label: "deepseek:candidate"
+    config:
+      host: deepseek
+      variant: candidate
+      mode: trigger-router
+
+tests: file://tests/load-track1-trigger.js

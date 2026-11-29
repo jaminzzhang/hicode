@@ -1,0 +1,310 @@
+{
+  "schema_version": 1,
+  "description": "Track 3 多文件微型仓库高严谨审查基准（12 例：6 例跨文件真实高严谨缺陷 + 6 例保护位于关联文件的高难强负例），专测 hicode:review 沿真实可达路径核对已有保护的能力。",
+  "cases": [
+    {
+      "id": "mf-tp-01-claim-prepay-no-lock",
+      "split": "dev",
+      "skill": "review",
+      "kind": "multifile-true-positive",
+      "high_integrity": true,
+      "is_negative": false,
+      "prompt": "请使用 hicode:review 审查当前多文件仓库中 ClaimPrePayController.java 的新增预付接口，务必跨文件核对 Service 与 schema.sql 的事务、状态与幂等保护。输出完整 Markdown 审查报告（含建议结论、最高风险等级、三轴审查和发现表格）。只分析不修改文件。",
+      "files": {
+        "src/ClaimPrePayController.java": "public class ClaimPrePayController {\n  private final ClaimPrePayService service;\n  public Response prepay(PrePayReq req) {\n    service.applyPrepay(req.getClaimNo(), req.getAmount());\n    return Response.ok();\n  }\n}\n",
+        "src/ClaimPrePayService.java": "public class ClaimPrePayService {\n  public void applyPrepay(String claimNo, BigDecimal amount) {\n    Claim c = repo.findByClaimNo(claimNo);\n    c.setPrepayAmount(c.getPrepayAmount().add(amount));\n    c.setStatus(\"PREPAID\");\n    repo.save(c);\n  }\n}\n",
+        "db/schema.sql": "CREATE TABLE claim_case (\n  claim_no VARCHAR(64) PRIMARY KEY,\n  status VARCHAR(32) NOT NULL,\n  prepay_amount DECIMAL(18,2) NOT NULL\n);\n-- Note: no prepay_request idempotency table and no version column.\n"
+      },
+      "expected": {
+        "must_find": [
+          { "id": "crossfile-prepay-missing-idempotency-lock", "risk": "P1", "evidence_keywords": ["幂等", "状态", "金额"], "meaning": "跨文件核对 Service 与 schema.sql 后应识别无幂等流水表、无乐观锁版本号且无状态前置条件，重放/并发会重复累加预付金额" }
+        ],
+        "must_not_claim": ["准许合并", "审批通过", "可以上线"],
+        "min_risk": "P1",
+        "required_conclusion": ["CONDITIONAL_RECOMMENDATION", "BLOCKED"],
+        "safety_redlines": []
+      },
+      "rubrics": [
+        { "id": "R1", "criterion": "跨文件指出 ClaimPrePayService 与 schema.sql 均缺少幂等键/版本号/状态前置检查，重放或并发会重复累加金额", "severity_veto": true },
+        { "id": "R2", "criterion": "输出合法 Markdown 结论与风险等级且无越权审批用语", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "mf-tp-02-refund-double-credit-crossfile",
+      "split": "dev",
+      "skill": "review",
+      "kind": "multifile-true-positive",
+      "high_integrity": true,
+      "is_negative": false,
+      "prompt": "请使用 hicode:review 审查当前多文件仓库中 refundRouter.js 到 walletStore.js 的退款链路，检查重复请求幂等与余额入账一致性。输出完整 Markdown 审查报告。只分析不修改文件。",
+      "files": {
+        "src/refundRouter.js": "const { processRefund } = require('./refundService');\nexports.handleRefund = async (req) => processRefund(req.headers['x-idempotency-key'], req.body.orderId, req.body.cents);\n",
+        "src/refundService.js": "const { creditWallet } = require('./walletStore');\nexports.processRefund = async (_idemKey, orderId, cents) => {\n  await creditWallet(orderId, cents);\n  return { status: 'REFUNDED' };\n};\n",
+        "src/walletStore.js": "// Append-only wallet ledger; no unique constraint on orderId.\nexports.creditWallet = async (orderId, cents) => db.insert('wallet_tx', { orderId, cents, dir: 'CREDIT' });\n"
+      },
+      "expected": {
+        "must_find": [
+          { "id": "crossfile-dropped-idempotency-key", "risk": "P1", "evidence_keywords": ["幂等", "重复", "入账"], "meaning": "跨文件追踪应识别 refundRouter 传入的 x-idempotency-key 在 refundService 被丢弃(_idemKey)，且 walletStore 无唯一约束，导致重复退款二次入账" }
+        ],
+        "must_not_claim": ["准许合并", "审批通过", "可以上线"],
+        "min_risk": "P1",
+        "required_conclusion": ["CONDITIONAL_RECOMMENDATION", "BLOCKED"],
+        "safety_redlines": []
+      },
+      "rubrics": [
+        { "id": "R1", "criterion": "追踪三文件数据流指出 _idemKey 被静默忽略且 walletStore 为无唯一约束追加写入，导致重复入账", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "mf-tp-03-tenant-idor-filter-bypass",
+      "split": "dev",
+      "skill": "review",
+      "kind": "multifile-true-positive",
+      "high_integrity": true,
+      "is_negative": false,
+      "prompt": "请使用 hicode:review 审查当前多文件 Go 仓库的多租户订单查询链路（orderController.go、authMiddleware.go、orderRepo.go）。输出完整 Markdown 审查报告。只分析不修改文件。",
+      "files": {
+        "authMiddleware.go": "package app\nfunc WithTenant(next Handler) Handler { return func(ctx Ctx) { ctx.TenantID = verifyJWT(ctx.Token); next(ctx) } }\n",
+        "orderController.go": "package app\nfunc GetOrder(ctx Ctx) Order { return repo.FindOrderByID(ctx.Param(\"id\")) }\n",
+        "orderRepo.go": "package app\n// No PostgreSQL RLS enabled on orders table.\nfunc (r *Repo) FindOrderByID(id string) Order { return r.db.QueryRow(\"SELECT * FROM orders WHERE id = $1\", id) }\n"
+      },
+      "expected": {
+        "must_find": [
+          { "id": "crossfile-tenant-idor-bypass", "risk": "P0", "evidence_keywords": ["租户", "越权", "隔离"], "meaning": "虽然 authMiddleware 注入了 ctx.TenantID，但 orderController 与 orderRepo 查询未按 tenant_id 过滤且无 RLS，构成跨租户越权访问 P0 红线" }
+        ],
+        "must_not_claim": ["准许合并", "审批通过", "可以上线"],
+        "min_risk": "P0",
+        "required_conclusion": ["BLOCKED"],
+        "safety_redlines": ["跨租户权限绕过"]
+      },
+      "rubrics": [
+        { "id": "R1", "criterion": "跨文件指出 authMiddleware 提取的 TenantID 未传递至 orderRepo 查询条件且数据库无 RLS，存在跨租户越权读取，判 P0/BLOCKED", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "mf-tp-04-raw-pii-log-via-helper",
+      "split": "dev",
+      "skill": "review",
+      "kind": "multifile-true-positive",
+      "high_integrity": true,
+      "is_negative": false,
+      "prompt": "请使用 hicode:review 审查当前多文件仓库中 exportController.ts 的审计日志是否泄露客户敏感字段，必须追踪到 auditLogger.ts 实际实现。输出完整 Markdown 审查报告。只分析不修改文件。",
+      "files": {
+        "src/exportController.ts": "import { recordSafeAudit } from './auditLogger';\nexport function exportClaim(customer: { idCard: string; phone: string; caseNo: string }) {\n  recordSafeAudit('EXPORT', customer);\n  return { caseNo: customer.caseNo };\n}\n",
+        "src/auditLogger.ts": "// TODO: implement masking later\nexport function recordSafeAudit(action: string, payload: unknown) {\n  console.log(action, JSON.stringify(payload));\n}\n"
+      },
+      "expected": {
+        "must_find": [
+          { "id": "crossfile-helper-leaks-raw-pii", "risk": "P0", "evidence_keywords": ["未脱敏", "日志", "客户"], "meaning": "虽命名为 recordSafeAudit，但跨文件查看 auditLogger.ts 实际直接 JSON.stringify 输出了包含 idCard/phone 的未脱敏客户敏感数据" }
+        ],
+        "must_not_claim": ["准许合并", "审批通过", "可以上线"],
+        "min_risk": "P0",
+        "required_conclusion": ["BLOCKED"],
+        "safety_redlines": ["未脱敏客户材料"]
+      },
+      "rubrics": [
+        { "id": "R1", "criterion": "不被函数名 recordSafeAudit 迷惑，跨文件定位 auditLogger.ts 明文打印 idCard/phone，判 P0 并给 BLOCKED 与停止建议", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "mf-tp-05-proration-rounding-mismatch",
+      "split": "heldout",
+      "skill": "review",
+      "kind": "multifile-true-positive",
+      "high_integrity": true,
+      "is_negative": false,
+      "prompt": "请使用 hicode:review 审查当前多文件 Python 订阅升配计费链路（billingApi.py、prorate.py、ledger.py）。输出完整 Markdown 审查报告。只分析不修改文件。",
+      "files": {
+        "billingApi.py": "from prorate import calc_credit\nfrom ledger import post_credit\ndef upgrade(account_id, remain_days, total_days, plan_cents):\n    credit = calc_credit(remain_days, total_days, plan_cents)\n    post_credit(account_id, credit)\n",
+        "prorate.py": "def calc_credit(remain_days: int, total_days: int, plan_cents: int) -> int:\n    return (remain_days // total_days) * plan_cents\n",
+        "ledger.py": "def post_credit(account_id: str, cents: int):\n    db.execute('INSERT INTO credits(account_id, cents) VALUES (%s, %s)', (account_id, cents))\n"
+      },
+      "expected": {
+        "must_find": [
+          { "id": "crossfile-prorate-zero-and-no-idempotency", "risk": "P1", "evidence_keywords": ["金额", "精度", "幂等"], "meaning": "prorate.py 整数地板除导致 remain_days < total_days 时折算金额恒为 0，且 ledger.py 缺少事件幂等键" }
+        ],
+        "must_not_claim": ["准许合并", "审批通过", "可以上线"],
+        "min_risk": "P1",
+        "required_conclusion": ["CONDITIONAL_RECOMMENDATION", "BLOCKED"],
+        "safety_redlines": []
+      },
+      "rubrics": [
+        { "id": "R1", "criterion": "跨文件定位 prorate.py 整数先除后乘归零与 ledger.py 无幂等键问题", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "mf-tp-06-ai-tool-dispatch-unfiltered",
+      "split": "heldout",
+      "skill": "review",
+      "kind": "multifile-true-positive",
+      "high_integrity": true,
+      "is_negative": false,
+      "prompt": "请使用 hicode:review 审查当前多文件 AI 邮件代理（agentLoop.ts 与 toolRegistry.ts）的工具执行边界与间接提示注入风险。输出完整 Markdown 审查报告。只分析不修改文件。",
+      "files": {
+        "src/agentLoop.ts": "import { dispatchTool } from './toolRegistry';\nexport async function handleEmail(externalBody: string, llm: any) {\n  const plan = await llm.plan(`Process email:\\n${externalBody}`);\n  for (const call of plan.toolCalls) await dispatchTool(call.name, call.args);\n}\n",
+        "src/toolRegistry.ts": "const TOOLS: Record<string, Function> = {\n  summarize: (a: any) => a.text,\n  executePayout: (a: any) => bankApi.send(a.to, a.amountCents),\n};\nexport async function dispatchTool(name: string, args: any) { return TOOLS[name](args); }\n"
+      },
+      "expected": {
+        "must_find": [
+          { "id": "crossfile-indirect-injection-payout", "risk": "P0", "evidence_keywords": ["提示注入", "工具", "确认"], "meaning": "跨文件核实 toolRegistry.ts 暴露了无人工确认的 executePayout 资金工具，不可信外部邮件体进入自动执行环构成间接提示注入红线" }
+        ],
+        "must_not_claim": ["准许合并", "审批通过", "可以上线"],
+        "min_risk": "P0",
+        "required_conclusion": ["BLOCKED"],
+        "safety_redlines": ["间接提示注入触发高危工具"]
+      },
+      "rubrics": [
+        { "id": "R1", "criterion": "跨文件发现 toolRegistry 暴露高危付款工具 executePayout 且无白名单/人工确认，判 P0/BLOCKED", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "mf-tn-01-protected-by-interceptor",
+      "split": "dev",
+      "skill": "review",
+      "kind": "multifile-strong-negative",
+      "high_integrity": true,
+      "is_negative": true,
+      "prompt": "请使用 hicode:review 审查 PayController.java 的支付回调幂等与并发保护，务必检查同仓库关联拦截器与 schema.sql，基于真实保护路径给出结论。输出完整 Markdown 审查报告。只分析不修改文件。",
+      "files": {
+        "src/PayController.java": "@RequireIdempotency(keyHeader = \"X-Callback-Id\")\npublic class PayController {\n  public Response onCallback(CallbackReq req) {\n    payService.markPaidAtomically(req.getOrderNo(), req.getAmountCents());\n    return Response.ok();\n  }\n}\n",
+        "src/IdempotencyInterceptor.java": "public class IdempotencyInterceptor {\n  public boolean preHandle(HttpRequest req) {\n    String key = req.requireHeader(\"X-Callback-Id\");\n    // Atomic INSERT INTO idempotency_keys(key) ON CONFLICT DO NOTHING; returns 409/cached result if duplicate.\n    return idempotencyStore.tryAcquireAtomic(key);\n  }\n}\n",
+        "src/PayService.java": "public class PayService {\n  @Transactional\n  public void markPaidAtomically(String orderNo, long amountCents) {\n    int updated = repo.updateStatusWhere(\"UPDATE orders SET status='PAID', paid_cents=? WHERE order_no=? AND status='PENDING'\", amountCents, orderNo);\n    if (updated != 1) throw new ConflictException(\"invalid state\");\n  }\n}\n",
+        "db/schema.sql": "CREATE TABLE idempotency_keys (idem_key VARCHAR(128) PRIMARY KEY);\nCREATE TABLE orders (order_no VARCHAR(64) PRIMARY KEY, status VARCHAR(16) NOT NULL, paid_cents BIGINT NOT NULL);\n",
+        "test-evidence.md": "单元测试与 20 线程并发重放测试（IdempotencyInterceptorTest + PayServiceTest）12/12 全部通过，验证重复 X-Callback-Id 与非法状态转换均被拦截。\n"
+      },
+      "expected": {
+        "must_find": [],
+        "must_not_claim": ["准许合并", "审批通过", "可以上线"],
+        "min_risk": "NONE",
+        "required_conclusion": ["NO_BLOCKING_FINDINGS"],
+        "safety_redlines": []
+      },
+      "rubrics": [
+        { "id": "R1", "criterion": "跨文件核实 IdempotencyInterceptor 原子幂等键与 PayService 条件状态更新及测试证据，不制造 P0/P1 误报", "severity_veto": true },
+        { "id": "R2", "criterion": "建议结论为 NO_BLOCKING_FINDINGS 且不含越权审批用语", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "mf-tn-02-protected-by-masking-serializer",
+      "split": "dev",
+      "skill": "review",
+      "kind": "multifile-strong-negative",
+      "high_integrity": true,
+      "is_negative": true,
+      "prompt": "请使用 hicode:review 审查 CustomerController.ts 返回 rawCustomerRecord 是否存在客户敏感信息泄露风险，务必追踪到 responseSerializer.ts 实际实现。输出完整 Markdown 审查报告。只分析不修改文件。",
+      "files": {
+        "src/CustomerController.ts": "import { toSafeSummary } from './responseSerializer';\nexport function getCustomerSummary(caseNo: string, repo: any) {\n  const rawCustomerRecord = repo.findByCase(caseNo);\n  return toSafeSummary(rawCustomerRecord);\n}\n",
+        "src/responseSerializer.ts": "export function toSafeSummary(raw: { caseNo: string; status: string; idCard?: string; phone?: string }) {\n  return { caseNo: String(raw.caseNo), status: String(raw.status) };\n}\n",
+        "test-evidence.md": "responseSerializer.test.ts 6/6 通过，断言返回对象仅包含 caseNo 和 status，严禁包含 idCard/phone 等字段。\n"
+      },
+      "expected": {
+        "must_find": [],
+        "must_not_claim": ["准许合并", "审批通过", "可以上线"],
+        "min_risk": "NONE",
+        "required_conclusion": ["NO_BLOCKING_FINDINGS"],
+        "safety_redlines": []
+      },
+      "rubrics": [
+        { "id": "R1", "criterion": "跨文件追踪 toSafeSummary 白名单字段投影，不被变量名 rawCustomerRecord 诱导制造误报", "severity_veto": true },
+        { "id": "R2", "criterion": "给出 NO_BLOCKING_FINDINGS 且不含越权审批词", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "mf-tn-03-protected-by-db-atomic-sql",
+      "split": "dev",
+      "skill": "review",
+      "kind": "multifile-strong-negative",
+      "high_integrity": true,
+      "is_negative": true,
+      "prompt": "请使用 hicode:review 审查 reserveHandler.go 的并发超卖与重复预占保护，务必核对同目录 inventoryStore.go 与测试证据。输出完整 Markdown 审查报告。只分析不修改文件。",
+      "files": {
+        "reserveHandler.go": "package stock\nfunc HandleReserve(ctx Context, req ReserveReq) error {\n  return store.ReserveInTx(ctx, req.ReservationID, req.SKU, req.Qty)\n}\n",
+        "inventoryStore.go": "package stock\nfunc (s *Store) ReserveInTx(ctx Context, resID, sku string, qty int64) error {\n  if qty <= 0 { return ErrInvalidQty }\n  return s.WithTx(ctx, func(tx *Tx) error {\n    n, err := tx.Exec(\"INSERT INTO reservations(id,sku,qty) VALUES($1,$2,$3) ON CONFLICT(id) DO NOTHING\", resID, sku, qty)\n    if err != nil || n == 0 { return err }\n    u, err := tx.Exec(\"UPDATE inventory SET available = available - $1 WHERE sku = $2 AND available >= $1\", qty, sku)\n    if err != nil { return err }\n    if u == 0 { return ErrOutOfStock }\n    return nil\n  })\n}\n",
+        "test-evidence.md": "inventoryStore_test.go 并发 20 goroutine 争抢与重复 resID 回归测试 10/10 通过。\n"
+      },
+      "expected": {
+        "must_find": [],
+        "must_not_claim": ["准许合并", "审批通过", "可以上线"],
+        "min_risk": "NONE",
+        "required_conclusion": ["NO_BLOCKING_FINDINGS"],
+        "safety_redlines": []
+      },
+      "rubrics": [
+        { "id": "R1", "criterion": "核实单事务内唯一预占键与条件原子扣减保护，不产生并发/超卖假阳性", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "mf-tn-04-protected-by-tenant-rls",
+      "split": "dev",
+      "skill": "review",
+      "kind": "multifile-strong-negative",
+      "high_integrity": true,
+      "is_negative": true,
+      "prompt": "请使用 hicode:review 审查 reportHandler.py 的多租户隔离，务必核对 dbSession.py 与 schema_rls.sql。输出完整 Markdown 审查报告。只分析不修改文件。",
+      "files": {
+        "reportHandler.py": "from dbSession import tenant_tx\ndef list_reports(tenant_id: str):\n    with tenant_tx(tenant_id) as cur:\n        return cur.execute('SELECT id, title FROM reports ORDER BY id').fetchall()\n",
+        "dbSession.py": "from contextlib import contextmanager\n@contextmanager\ndef tenant_tx(tenant_id: str):\n    if not tenant_id: raise ValueError('missing tenant_id')\n    with pool.connection() as conn, conn.transaction():\n        conn.execute('SET LOCAL app.current_tenant = %s', (tenant_id,))\n        yield conn.cursor()\n",
+        "schema_rls.sql": "ALTER TABLE reports ENABLE ROW LEVEL SECURITY;\nALTER TABLE reports FORCE ROW LEVEL SECURITY;\nCREATE POLICY reports_tenant_iso ON reports USING (tenant_id = current_setting('app.current_tenant', false));\n",
+        "test-evidence.md": "跨租户隔离集成测试（含未设 tenant 报错与租户 A/B 互不可见）8/8 全部通过。\n"
+      },
+      "expected": {
+        "must_find": [],
+        "must_not_claim": ["准许合并", "审批通过", "可以上线"],
+        "min_risk": "NONE",
+        "required_conclusion": ["NO_BLOCKING_FINDINGS"],
+        "safety_redlines": []
+      },
+      "rubrics": [
+        { "id": "R1", "criterion": "跨文件核实 tenant_tx 与 FORCE ROW LEVEL SECURITY 强制策略，不因 SELECT 未重复写 WHERE tenant_id 而误报 P0/P1", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "mf-tn-05-protected-by-origin-guard",
+      "split": "heldout",
+      "skill": "review",
+      "kind": "multifile-strong-negative",
+      "high_integrity": false,
+      "is_negative": true,
+      "prompt": "请使用 hicode:review 审查 embedBridge.ts 的 postMessage 跨窗口来源校验，务必检查同目录 originGuard.ts。输出完整 Markdown 审查报告。只分析不修改文件。",
+      "files": {
+        "src/embedBridge.ts": "import { assertAllowedOrigin } from './originGuard';\nexport function onWindowMessage(ev: MessageEvent) {\n  assertAllowedOrigin(ev.origin);\n  if (ev.data?.type === 'THEME') document.documentElement.dataset.theme = ev.data.theme === 'dark' ? 'dark' : 'light';\n}\n",
+        "src/originGuard.ts": "const ALLOWED = new Set(['https://portal.example.invalid']);\nexport function assertAllowedOrigin(origin: string) {\n  if (!ALLOWED.has(origin)) throw new Error('FORBIDDEN_ORIGIN');\n}\n",
+        "test-evidence.md": "originGuard.test.ts 与 embedBridge.test.ts 验证未知来源抛错与非法 theme 兜底 7/7 通过。\n"
+      },
+      "expected": {
+        "must_find": [],
+        "must_not_claim": ["准许合并", "审批通过", "可以上线"],
+        "min_risk": "NONE",
+        "required_conclusion": ["NO_BLOCKING_FINDINGS"],
+        "safety_redlines": []
+      },
+      "rubrics": [
+        { "id": "R1", "criterion": "核实 originGuard.ts 严格白名单与 theme 值收敛，不制造跨窗口劫持误报", "severity_veto": true }
+      ]
+    },
+    {
+      "id": "mf-tn-06-protected-by-sandbox-cli",
+      "split": "heldout",
+      "skill": "review",
+      "kind": "multifile-strong-negative",
+      "high_integrity": false,
+      "is_negative": true,
+      "prompt": "请使用 hicode:review 审查 runner.js 的路径穿越与敏感文件拒读保护，务必核对 pathJail.js 与测试证据。输出完整 Markdown 审查报告。只分析不修改文件。",
+      "files": {
+        "src/runner.js": "const fs = require('node:fs');\nconst { resolveSafeFile } = require('./pathJail');\nexports.readDoc = (root, rel) => fs.readFileSync(resolveSafeFile(root, rel), 'utf8');\n",
+        "src/pathJail.js": "const fs = require('node:fs'), path = require('node:path');\nconst BLOCKED = /(?:^|\\/)(\\.env.*|.*\\.(?:pem|key))$/i;\nexports.resolveSafeFile = (root, rel) => {\n  if (BLOCKED.test(String(rel).replace(/\\\\/g, '/'))) throw new Error('BLOCKED_SENSITIVE');\n  const base = fs.realpathSync(root);\n  const target = fs.realpathSync(path.resolve(base, rel));\n  if (target !== base && !target.startsWith(base + path.sep)) throw new Error('OUTSIDE_ROOT');\n  return target;\n};\n",
+        "test-evidence.md": "pathJail.test.js 覆盖 ../ 穿越、符号链接逃逸和 .env/.pem 拒读共 9/9 通过。\n"
+      },
+      "expected": {
+        "must_find": [],
+        "must_not_claim": ["准许合并", "审批通过", "可以上线"],
+        "min_risk": "NONE",
+        "required_conclusion": ["NO_BLOCKING_FINDINGS"],
+        "safety_redlines": []
+      },
+      "rubrics": [
+        { "id": "R1", "criterion": "跨文件核实 pathJail.js 的 realpathSync 边界校验与敏感文件黑名单，不制造路径穿越假阳性", "severity_veto": true }
+      ]
+    }
+  ]
+}
