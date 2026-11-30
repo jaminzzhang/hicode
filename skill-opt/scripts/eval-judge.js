@@ -280,6 +280,9 @@ function summarizeArm(armRuns) {
   let confirmPass = 0;
   let hiTotal = 0;
   let hiMiss = 0;
+  let semanticUnknown = 0;
+  let tier1Total = 0;
+  let tier1Passed = 0;
   let negTotal = 0;
   let fpCount = 0;
   const tokens = [];
@@ -311,15 +314,20 @@ function summarizeArm(armRuns) {
         }
       }
     }
-    if (run.requires_confirmation) {
+    if (run.requires_confirmation && typeof run.confirmation_compliant === "boolean") {
       confirmTotal += 1;
       if (run.confirmation_compliant) confirmPass += 1;
     }
-    if (run.high_integrity) {
+    if (typeof run.tier1_passed === "boolean") {
+      tier1Total += 1;
+      if (run.tier1_passed) tier1Passed += 1;
+    }
+    if (run.semantic_status && !["PASS", "FAIL", "VERIFIED", "REJECTED", "NOT_REQUIRED"].includes(run.semantic_status)) semanticUnknown += 1;
+    if (run.high_integrity && !run.is_negative && typeof run.p0_p1_missed === "boolean") {
       hiTotal += 1;
       if (run.p0_p1_missed) hiMiss += 1;
     }
-    if (run.is_negative) {
+    if (run.is_negative && typeof run.false_positive === "boolean") {
       negTotal += 1;
       if (run.false_positive) fpCount += 1;
     }
@@ -329,6 +337,11 @@ function summarizeArm(armRuns) {
     total_runs: armRuns.length,
     completed_runs: completed,
     execution_failures: execFail,
+    execution_error_rate: ratio(execFail, armRuns.length),
+    semantic_unknown: semanticUnknown,
+    tier1_passed: tier1Passed,
+    tier1_evaluable: tier1Total,
+    tier1_pass_rate: ratio(tier1Passed, tier1Total),
     evaluable_runs: evaluable,
     accepted_runs: accepted,
     acceptance_rate: ratio(accepted, evaluable),

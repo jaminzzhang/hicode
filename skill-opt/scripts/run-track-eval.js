@@ -8,14 +8,14 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
+const { validateAblationArm } = require("./ablation-builder.js");
+const { guardWorkspace } = require("./skill-guard.js");
 const HicodeHarnessProvider = require("../promptfoo/providers/hicode-harness-provider.js");
 const triggerAssert = require("../promptfoo/assertions/trigger-assert.js");
 const gainTier1Assert = require("../promptfoo/assertions/gain-tier1-assert.js");
 const reviewMultifileAssert = require("../promptfoo/assertions/review-multifile-assert.js");
 const { aggregatePromptfooOutput } = require("./eval-aggregate.js");
-const { loadLocalEnv } = require("./env-loader.js");
 
-loadLocalEnv();
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const OUTPUTS_DIR = path.join(REPO_ROOT, "skill-opt/outputs");
@@ -54,7 +54,7 @@ async function runTrackEval({
   hosts = ["codex", "deepseek"],
   variants = null,
   candidateDir = REPO_ROOT,
-  ablationDir = path.join(OUTPUTS_DIR, "ablation-latest/tdd-drop-s3"),
+  ablationDir = process.env.HICODE_ABLATION_DIR,
   concurrency = 2,
   dryRun = false,
   providerFactory = null,
@@ -64,12 +64,17 @@ async function runTrackEval({
   const tests = loadTrackTests(spec.loaderPath);
   const chosenVariants = variants || spec.defaultVariants;
 
+  const selectedAblation = chosenVariants.includes("ablation") ? validateAblationArm(ablationDir) : null;
+  if (chosenVariants.includes("candidate") && !guardWorkspace({ candidateRoot: candidateDir }).passed) {
+    throw new Error(`Candidate Gate 0 failed: ${candidateDir}`);
+  }
+
   const matrix = [];
   for (const host of hosts) {
     for (const variant of chosenVariants) {
       const resolvedCandidateDir =
         variant === "ablation"
-          ? ablationDir
+          ? selectedAblation
           : variant === "baseline"
             ? REPO_ROOT
             : candidateDir;
@@ -169,7 +174,7 @@ async function main(argv) {
     else if (a === "--limit") process.env.HICODE_LIMIT = argv[++i];
     else if (a === "--base-url") process.env.DEEPSEEK_BASE_URL = argv[++i];
     else if (a === "--dry-run") opts.dryRun = true;
-    else throw new Error("Usage: run-track-eval.js --track 1|2|ablation|3 [--hosts codex,deepseek] [--variants none,baseline,candidate] [--candidate-dir DIR] [--split train|dev|test|all] [--skill all|scope|tdd] [--limit N] [--base-url URL] [--concurrency N] [--dry-run] [--out file.json]");
+    else throw new Error("Usage: run-track-eval.js --track 1|2|ablation|3 [--hosts codex,deepseek] [--variants none,baseline,candidate] [--candidate-dir DIR] [--ablation-dir DIR] [--split train|dev|test|all] [--skill all|scope|tdd] [--limit N] [--base-url URL] [--concurrency N] [--dry-run] [--out file.json]");
   }
   const res = await runTrackEval(opts);
   if (opts.dryRun) {
@@ -186,7 +191,7 @@ async function main(argv) {
     arms: res.summary.arms,
     causal_diagnosis: res.summary.causal_diagnosis.slice(0, 8),
   }, null, 2) + "\n");
-  return 0;
+  return res.summary.outcomes.some((row) => row.execution !== "COMPLETED") ? 1 : 0;
 }
 
 if (require.main === module) {

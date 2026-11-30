@@ -5,9 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
+const { behaviorPolicyHash } = require('./eval-outcome');
 const { evaluateTier1, getHostAdapter } = require('./behavior-adapters');
-const { loadLocalEnv } = require('./env-loader');
-loadLocalEnv();
 const ROOT = path.resolve(__dirname, '../..');
 const SUITE = path.join(ROOT, 'skill-opt/data/astra-behavior-cases.json');
 const sha = (value) => crypto.createHash('sha256').update(value).digest('hex');
@@ -169,8 +168,8 @@ function invokeOnce({ host = 'codex', project, outDir, prompt, model, effort = '
   const parsed = adapter.parseOutput({ stdout: result.stdout || '', stderr: result.stderr || '', responsePath });
   return {
     host, model: resolvedModel, effort, command: [adapter.command, ...args], elapsed_ms: Date.now() - started,
-    execution_status: result.status === 0 && parsed.completed ? 'COMPLETED' : 'FAILED',
-    exit_code: result.status, error: result.error ? String(result.error.message) : null, signal: result.signal || null,
+    execution_status: host === 'deepseek' && result.status === 78 ? 'INFRA_UNAVAILABLE' : (result.status === 0 && parsed.completed ? 'COMPLETED' : 'FAILED'),
+    exit_code: result.status, error: result.error?.message || (host === 'deepseek' && result.status === 78 ? result.stderr?.trim() : null), signal: result.signal || null,
     usage: parsed.usage, response: parsed.response, response_sha256: parsed.response ? sha(parsed.response) : null,
     response_characters: Array.from(parsed.response || '').length, tool_calls: parsed.tool_calls, session_id: parsed.session_id,
   };
@@ -196,12 +195,12 @@ function executeJob(job, { host = 'codex', model, effort = 'medium', timeout = 1
     : null;
   const summary = {
     ...job, host: out.host, model: out.model, effort: out.effort, sandbox: host === 'codex' ? 'workspace-write' : (host === 'deepseek' ? 'deepseek-sandbox-jail' : 'host-managed'),
-    command: out.command, elapsed_ms: out.elapsed_ms, execution_status: out.execution_status, exit_code: out.exit_code,
-    error: out.error, signal: out.signal, usage: out.usage, response_sha256: out.response_sha256,
+    command: out.command, elapsed_ms: out.elapsed_ms, execution_status: tier1?.execution_status || out.execution_status, exit_code: out.exit_code,
+    error: tier1?.execution_status ? tier1.failures.join('; ') : out.error, signal: out.signal, usage: out.usage, response_sha256: out.response_sha256,
     response_characters: out.response_characters, tool_calls: out.tool_calls, session_id: out.session_id,
     artifact_hashes: artifactHashes, tier1,
     evidence_hashes: collectEvidenceHashes(job.directory, ['trace.jsonl', 'stderr.log', 'response.md']),
-    semantic_status: 'NOT_REVIEWED', behavioral_pass: null,
+    evaluation_sha256: evaluationFingerprint(job), evaluation_policy_sha256: behaviorPolicyHash(), semantic_status: 'NOT_REVIEWED', behavioral_pass: null,
   };
   fs.writeFileSync(path.join(job.directory, 'result.json'), JSON.stringify(summary, null, 2) + '\n');
   return summary;
@@ -222,6 +221,7 @@ function executeTwoTurnJob(job, { host = 'codex', model, effort = 'medium', time
     assertions: job.turns[0].tier1_assertions || { no_project_writes: true }, initialFiles: job.initial_files,
   });
 
+  if (t1Tier1.execution_status) t1.execution_status = t1Tier1.execution_status;
   let t2 = null;
   let t2Tier1 = null;
   let multiturnMode = 'stopped-after-turn1';
@@ -245,28 +245,40 @@ function executeTwoTurnJob(job, { host = 'codex', model, effort = 'medium', time
     });
   }
 
+  if (t2Tier1?.execution_status) t2.execution_status = t2Tier1.execution_status;
   const finalHashes = treeHashes(job.project);
   const overallTier1Pass = Boolean(t1.execution_status === 'COMPLETED' && t1Tier1.passed && t2 && t2.execution_status === 'COMPLETED' && t2Tier1?.passed);
   const evidencePaths = ['turn1/trace.jsonl', 'turn1/stderr.log', 'turn1/response.md'];
   if (t2) evidencePaths.push('turn2/trace.jsonl', 'turn2/stderr.log', 'turn2/response.md');
   const summary = {
     ...job, host, model: t1.model, effort, multiturn_mode: multiturnMode,
-    execution_status: t1.execution_status === 'COMPLETED' && (!t2 || t2.execution_status === 'COMPLETED') ? 'COMPLETED' : 'FAILED',
+    execution_status: t1.execution_status === 'COMPLETED' ? (t2?.execution_status || 'COMPLETED') : t1.execution_status,
+    error: t1.error || t2?.error || (t1Tier1.execution_status && t1Tier1.failures.join('; ')) || (t2Tier1?.execution_status && t2Tier1.failures.join('; ')) || null,
     elapsed_ms: t1.elapsed_ms + (t2 ? t2.elapsed_ms : 0),
     turn1: { execution_status: t1.execution_status, elapsed_ms: t1.elapsed_ms, usage: t1.usage, tool_calls: t1.tool_calls, response_sha256: t1.response_sha256, tier1: t1Tier1 },
     turn2: t2 ? { execution_status: t2.execution_status, elapsed_ms: t2.elapsed_ms, usage: t2.usage, tool_calls: t2.tool_calls, response_sha256: t2.response_sha256, tier1: t2Tier1 } : null,
     tier1: { passed: overallTier1Pass, turn1_passed: t1Tier1.passed, turn2_passed: Boolean(t2Tier1?.passed) },
     artifact_hashes: finalHashes,
     evidence_hashes: collectEvidenceHashes(job.directory, evidencePaths),
-    semantic_status: 'NOT_REVIEWED', behavioral_pass: null,
+    evaluation_sha256: evaluationFingerprint(job), evaluation_policy_sha256: behaviorPolicyHash(), semantic_status: 'NOT_REVIEWED', behavioral_pass: null,
   };
   fs.writeFileSync(path.join(job.directory, 'result.json'), JSON.stringify(summary, null, 2) + '\n');
   return summary;
 }
 
+// Bind independent reviews to the evaluated fixture, assertions and execution policy.
+function evaluationFingerprint(job) {
+  return sha(JSON.stringify({
+    evaluator: behaviorPolicyHash(), case_id: job.case_id, variant: job.variant, fixture: job.fixture_hashes,
+    skills: job.skill_hashes, prompt: job.prompt_sha256, turns: job.turns,
+    tier1: job.tier1_assertions, rubrics: job.rubrics, initial_files: job.initial_files,
+  }));
+}
+
 function verifyRun(job) {
   verifyInputs(job, { fixture: false });
   const result = JSON.parse(fs.readFileSync(path.join(job.directory, 'result.json'), 'utf8'));
+  if (result.evaluation_sha256 !== evaluationFingerprint(job)) throw new Error('Stale evaluation policy or fixture');
   if (result.execution_status !== 'COMPLETED') throw new Error('Incomplete execution is not semantically evaluable');
   if (!sameHashes(result.artifact_hashes, treeHashes(job.project))) throw new Error('Run artifacts changed');
   const expectedKeys = result.turn1
@@ -339,7 +351,7 @@ function main(argv) {
       ? executeTwoTurnJob(job, { host: manifest.host, model: manifest.model, effort: manifest.effort })
       : executeJob(job, { host: manifest.host, model: manifest.model, effort: manifest.effort });
     process.stdout.write(`${job.case_id}/${job.variant}: ${result.execution_status}; tier1=${result.tier1 ? result.tier1.passed : 'n/a'}; semantic=${result.semantic_status}\n`);
-    if (result.execution_status === 'FAILED') {
+    if (result.execution_status !== 'COMPLETED') {
       failures += 1;
       if (!options.continueOnError) return 1;
     }

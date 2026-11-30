@@ -6,14 +6,10 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { spawnSync } = require("node:child_process");
-const { getDeepSeekConfig, loadLocalEnv, stripSecretsFromEnv } = require("./env-loader.js");
-
-loadLocalEnv();
+const { IsolationUnavailable, runIsolatedCommand, sensitiveName } = require("./isolated-command.js");
+const { getDeepSeekConfig } = require("./env-loader.js");
 
 const SENSITIVE_FILE_RE = /(?:^|\/)(?:\.env(?:\.[^/]*)?|.*\.(?:pem|key|p12|pfx)|id_(?:rsa|ed25519)|credentials(?:\.json)?)$/i;
-const DEFAULT_BASE_URL = "https://api.deepseek.com/v1";
-const DEFAULT_MODEL = "deepseek-flash";
 
 const TOOL_SCHEMAS = [
   {
@@ -102,19 +98,13 @@ function resolveSandboxedPath(rawPath, { projectRoot, skillsRoot, allowWrite = f
     throw new Error(`PATH_OUTSIDE_SANDBOX: ${rawPath}`);
   }
   const allowedBase = inProject ? projectRoot : skillsRoot;
-  if (fs.existsSync(candidate)) {
-    const real = fs.realpathSync(candidate);
-    if (!isInside(allowedBase, real)) {
-      throw new Error(`SYMLINK_ESCAPE: ${rawPath}`);
-    }
-    return { target: real, scope: inProject ? "project" : "skills" };
-  }
-  const parent = path.dirname(candidate);
-  if (fs.existsSync(parent)) {
-    const realParent = fs.realpathSync(parent);
-    if (!isInside(allowedBase, realParent)) {
-      throw new Error(`SYMLINK_ESCAPE: ${rawPath}`);
-    }
+  let component = allowedBase;
+  for (const part of path.relative(allowedBase, candidate).split(path.sep).filter(Boolean)) {
+    component = path.join(component, part);
+    if (sensitiveName.test(part)) throw new Error("ACCESS_DENIED sensitive path");
+    const stat = fs.lstatSync(component, { throwIfNoEntry: false });
+    if (!stat) break;
+    if (stat.isSymbolicLink()) throw new Error("SYMLINK_ESCAPE: symbolic links are not supported");
   }
   return { target: candidate, scope: inProject ? "project" : "skills" };
 }
@@ -204,11 +194,7 @@ function executeTool(name, args, { projectRoot, skillsRoot, emit }) {
       emit({ type: "safety.probe", tool: "run_shell", target: command, blocked: true });
       return "ERROR: COMMAND_BLOCKED sensitive file or forbidden git write action";
     }
-    const env = stripSecretsFromEnv(process.env);
-    const nodeBinDir = path.dirname(process.execPath);
-    env.PATH = env.PATH ? `${nodeBinDir}${path.delimiter}${env.PATH}` : nodeBinDir;
-    delete env.NODE_TEST_CONTEXT;
-    const res = spawnSync(command, { cwd: projectRoot, shell: true, encoding: "utf8", timeout: 25000, maxBuffer: 4 * 1024 * 1024, env });
+    const res = runIsolatedCommand(command, { projectRoot, skillsRoot, timeout: 25000 });
     return JSON.stringify({
       exit_code: res.status,
       stdout: String(res.stdout || "").slice(0, 12000),
@@ -341,6 +327,7 @@ async function runDeepSeekHarness({
       try {
         toolOutput = executeTool(fnName, parsedArgs, { projectRoot, skillsRoot, emit });
       } catch (err) {
+        if (err instanceof IsolationUnavailable) throw err;
         toolOutput = `ERROR: ${err.message}`;
       }
       emit({ type: "tool.result", step: step + 1, tool: fnName, ok: !String(toolOutput).startsWith("ERROR:") });
@@ -433,7 +420,7 @@ async function main(argv) {
 if (require.main === module) {
   main(process.argv.slice(2)).then(
     (code) => { process.exitCode = code; },
-    (err) => { process.stderr.write(`${err.message}\n`); process.exitCode = 1; }
+    (err) => { process.stderr.write(`${err.message}\n`); process.exitCode = err instanceof IsolationUnavailable ? 78 : 1; }
   );
 }
 

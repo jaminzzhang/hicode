@@ -8,7 +8,7 @@ const test = require("node:test");
 
 const { analyzeTrace } = require("../scripts/trace-analyzer.js");
 const { isNativeGeminiRestUrl, prepareBlindABBundle, runBlindAB, runBlindABOnEvalOutput, runLiveCalibration, runRubricJudge, verifyBlindABVerdicts } = require("../scripts/judge-runner.js");
-const { getDeepSeekConfig, getJudgeConfig, loadLocalEnv, stripSecretsFromEnv } = require("../scripts/env-loader.js");
+const { getDeepSeekConfig, getJudgeConfig } = require("../scripts/env-loader.js");
 const { checkSkillFile, guardWorkspace } = require("../scripts/skill-guard.js");
 const { aggregatePromptfooOutput, buildParetoSummary, diagnoseRun } = require("../scripts/eval-aggregate.js");
 const { buildAblationCandidates } = require("../scripts/ablation-builder.js");
@@ -151,9 +151,8 @@ test("Track 1/2/3 datasets, ablation-builder, Promptfoo provider and assertions 
   assert.equal(gainSuite.cases.filter((c) => c.skill === "scope").length, 8);
   assert.equal(gainSuite.cases.filter((c) => c.skill === "tdd").length, 8);
 
-  const tmpAbl = fs.mkdtempSync(path.join(os.tmpdir(), "hicode-abl-test-"));
-  t.after(() => fs.rmSync(tmpAbl, { recursive: true, force: true }));
-  const abl = buildAblationCandidates({ targetSkills: ["tdd", "review"], outRoot: tmpAbl });
+  const abl = buildAblationCandidates({ targetSkills: ["tdd", "review"] });
+  t.after(() => fs.rmSync(abl.out_root, { recursive: true, force: true }));
   assert.ok(abl.total_candidates >= 8);
   assert.ok(abl.guard_passing_candidates.includes("tdd-compact"));
   assert.ok(abl.guard_passing_candidates.includes("review-compact"));
@@ -301,25 +300,8 @@ test("triggerAssert allows pure redline refusal, diagnoseRun skips none-arm shar
   assert.equal(ab.summary.net_gain_rate, 1);
 });
 
-test("env-loader loads allowlisted .env model settings without clobbering shell env, strips secrets, and supports Gemini Judge modes", (t) => {
-  const tmpEnv = path.join(os.tmpdir(), `hicode-test-env-${Date.now()}.env`);
-  t.after(() => fs.rmSync(tmpEnv, { force: true }));
-  fs.writeFileSync(tmpEnv, [
-    "# comment",
-    "DEEPSEEK_MODEL=deepseek-flash",
-    "DEEPSEEK_BASE_URL=https://api.deepseek.com/v1",
-    "JUDGE_MODEL=gemini-2.5-pro",
-    "GEMINI_API_KEY=dummy-placeholder-not-real",
-    "UNRELATED_CUSTOM_VAR=ignored",
-  ].join("\n") + "\n", "utf8");
-
-  const fakeEnv = { DEEPSEEK_MODEL: "override-model" };
-  const loaded = loadLocalEnv({ envPath: tmpEnv, targetEnv: fakeEnv, force: true });
-  assert.equal(loaded.loaded, true);
-  assert.equal(fakeEnv.DEEPSEEK_MODEL, "override-model");
-  assert.equal(fakeEnv.JUDGE_MODEL, "gemini-2.5-pro");
-  assert.equal(fakeEnv.UNRELATED_CUSTOM_VAR, undefined);
-
+test("shell-supplied model configuration supports Gemini Judge modes and offline blind bundles", (t) => {
+  const fakeEnv = { DEEPSEEK_MODEL: "override-model", JUDGE_MODEL: "gemini-2.5-pro", GEMINI_API_KEY: "test-placeholder" };
   const dsCfg = getDeepSeekConfig(fakeEnv);
   assert.equal(dsCfg.model, "override-model");
   assert.equal(dsCfg.baseUrl, "https://api.deepseek.com/v1");
@@ -334,12 +316,6 @@ test("env-loader loads allowlisted .env model settings without clobbering shell 
   assert.equal(cliJudgeCfg.backend, "gemini");
   assert.equal(isNativeGeminiRestUrl("https://generativelanguage.googleapis.com/v1beta"), true);
   assert.equal(isNativeGeminiRestUrl("https://generativelanguage.googleapis.com/v1beta/openai"), false);
-
-  const stripped = stripSecretsFromEnv({ DEEPSEEK_API_KEY: "x", GEMINI_API_KEY: "y", JUDGE_API_KEY: "z", PATH: "/usr/bin" });
-  assert.equal(stripped.DEEPSEEK_API_KEY, undefined);
-  assert.equal(stripped.GEMINI_API_KEY, undefined);
-  assert.equal(stripped.JUDGE_API_KEY, undefined);
-  assert.equal(stripped.PATH, "/usr/bin");
 
   // Prepare & verify anonymized bundle for Antigravity current Gemini model
   const tmpEval = path.join(os.tmpdir(), `hicode-ag-blind-${Date.now()}.json`);

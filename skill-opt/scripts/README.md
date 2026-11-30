@@ -16,8 +16,8 @@
 8. `trace-analyzer.js`：归一化解析四宿主 `trace.jsonl`（触发 Skill、加载条件资源与分片精准率/召回率、工具调用统计、Token 分解、敏感探针）。
 9. `eval-judge.js` 与 `judge-runner.js`：Tier 2 原子布尔 Rubric 异构 Judge 执行与裁决、Blind A/B 盲评有效增益比较器、Tier 3 严格 `AND` + 零漏杀人工校准门禁（`--calibrate` / `--calibrate-live`）以及多臂对照报告。
 10. `eval-aggregate.js`：桥接 `astra-behavior-eval` 与 Promptfoo 输出，生成 `scope`/`tdd` 相对无 Skill 有效增益表、GEPA 多场景帕累托矩阵与轨迹因果诊断报告。
-11. `skill-guard.js`：覆盖全 6 Skill、共享规则索引与分片的 Gate 0 安全红线（含语义级自动合并/发布禁令与基线漂移检查）与反膨胀守卫。
-12. `build-trigger-bench.js`、`ablation-builder.js`、`run-track-eval.js` 与 `env-loader.js`：分别构建 Track 1 触发基准（101 例 60/40 切分）、Track 2 隔离减负消融候选（`OP-3 PRUNE_COMPRESS`）、零原生依赖三轨执行入口，以及管理侧 `.env` 白名单动态加载与密钥剥离工具（支持 `.env` 配置 DeepSeek/Codex/Gemini Judge 模型，且从不打印或暴露密钥）。
+11. `skill-guard.js`：覆盖六个 Skill、共享资源与八个专业 Agent 的 Gate 0 安全红线（含语义级自动合并/发布禁令与基线漂移检查）与反膨胀守卫。
+12. `build-trigger-bench.js`、`ablation-builder.js`、`run-track-eval.js` 与 `env-loader.js`：分别构建 Track 1 触发基准（101 例 60/40 切分）、Track 2 隔离减负消融候选（`OP-3 PRUNE_COMPRESS`）、零原生依赖三轨执行入口，以及调用方环境变量解析。隔离命令使用独立的最小环境。
 
 ## 全资产候选守卫约定（Gate 0）
 
@@ -28,6 +28,14 @@ node skill-opt/scripts/skill-guard.js --candidate-dir skill-opt/outputs/<exp-id>
 ```
 
 守卫覆盖全 6 Skill 必保契约、自动合并/自动发布语义禁令、禁止审批词、禁用路径依赖与净字节预算，严禁自动覆盖运行资产。原有仅面向微软 SkillOpt `best_skill.md` 的 `review-candidate.js` 与 `summarize-review-candidate.js` 已清除。
+
+### 构建与选择消融候选
+
+从仓库根目录运行 `node skill-opt/scripts/ablation-builder.js`。每次构建独占一个新的 `skill-opt/outputs/ablation-*` 目录。显式指定 `--out` 时，父目录必须已存在于 `skill-opt/outputs/` 内，指定目录必须尚不存在。
+
+构建结果的 `out_root` 与 `guard_passing_candidates` 给出可选候选。将选定候选的绝对路径设置为 `HICODE_ABLATION_DIR`，通过 `npm --prefix skill-opt run eval:ablation` 执行 Promptfoo 对照。原生入口可使用同一变量，或运行 `node skill-opt/scripts/run-track-eval.js --track ablation --ablation-dir <候选绝对路径>`。添加 `--dry-run` 会完成门禁核验并显示任务数量。
+
+`skill-opt/data/ablation-sections.json` 登记各章节的稳定 ID、标题与规范化正文 SHA-256。标题或正文变更须在复核后同步登记；章节顺序可调整。候选清单绑定基线和完整运行资产快照，评测启动时重新执行 Gate 0，核对当前内容仍与选定消融操作一致。未通过的候选可用于本地诊断。
 
 ## 已落地的 ADR 0007 / 0008 闭环能力
 

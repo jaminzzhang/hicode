@@ -30,7 +30,9 @@ node skill-opt/scripts/astra-behavior-eval.js --host claude --case tdd-twoturn-c
 node skill-opt/scripts/astra-behavior-eval.js --host opencode --case tdd-fast-track-hit --variants candidate --execute
 ```
 
-各宿主默认模型与 Judge 配置由 `env-loader.js` 自动从仓库根目录 `.env`（已被 Git 忽略）及当前 Shell 环境变量动态解析（Shell 与 CLI 显式参数优先于 `.env`，单测模式下自动跳过仓库 `.env`）：`codex` 读取 `CODEX_MODEL`（默认 `gpt-6-astra`）、`deepseek` 读取 `DEEPSEEK_MODEL`（默认 `deepseek-flash`）、异构 Judge 读取 `JUDGE_MODEL` / `GEMINI_MODEL`（默认当前 Gemini 模型 `gemini-2.5-pro`，支持 OpenAI 兼容 HTTP、Google 原生 REST、`gemini` CLI 及 Antigravity 当前 Gemini 匿名包 `--prepare-blind-ab` / `--verify-blind-ab`）、`claude` 默认 `sonnet`、`opencode` 默认 `default`，均可用 `--model`、`--judge-model`、`--effort` 覆盖。`deepseek` 经纯 Node.js 沙箱化多步工具调用 Harness（`deepseek-harness.js`）运行，支持原生双轮会话续聊与渐进披露目录发现，且所有子 Shell 自动剥离 API Key。通用运行 Skill 不指定模型或推理参数。
+各宿主和 Judge 从调用方的环境变量解析配置。Codex 使用 `CODEX_MODEL`，DeepSeek 使用 `DEEPSEEK_MODEL`，独立 Judge 使用 `JUDGE_MODEL` 或 `GEMINI_MODEL`。显式 CLI 模型参数优先。管理侧不读取仓库 `.env`。Codex、DeepSeek、Claude 和 OpenCode 默认模型分别为 `gpt-6-astra`、`deepseek-flash`、`sonnet` 和 `default`。独立 Judge 支持 OpenAI 兼容 HTTP、Google 原生 REST、`gemini` CLI，以及 Antigravity 匿名包的 `--prepare-blind-ab` 和 `--verify-blind-ab`。
+
+DeepSeek 的 shell、Tier 1 命令与反证测试共用操作系统隔离。macOS 使用 `sandbox-exec`，Linux 使用 `bubblewrap`，只允许夹具工作区写入、Skill 副本读取，子进程环境按白名单构造并禁网。缺少可用后端时，需要执行命令的用例记为 `INFRA_UNAVAILABLE`；纯静态检查仍可运行。
 
 每次运行创建独立临时目录并打印绝对路径，不复用旧运行。每个场景只包含虚构代码，无真实凭证或外部服务。Codex 使用 `workspace-write` 沙箱与 `--ignore-user-config`；单例超时 120 秒，宿主失败立即停止后续调用。`--ignore-user-config` 不保证隔离全部全局策略，因此三组结果仅作为显式受控对比，不夸大为完全真空消融。
 

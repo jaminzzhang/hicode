@@ -7,7 +7,10 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { buildEvalDiffReport } = require("./eval-judge.js");
+const { buildEvalDiffReport, sha } = require("./eval-judge.js");
+const { verifyRun, reviewStatus } = require("./astra-behavior-eval.js");
+const { evaluateReviewOutput } = require("./review-evaluator.js");
+const { executionStatus, hasCurrentWorkspacePolicy } = require("./eval-outcome.js");
 const { analyzeTrace } = require("./trace-analyzer.js");
 
 const SCENARIO_CLUSTERS = [
@@ -58,7 +61,7 @@ function diagnoseRun(run) {
   if (/counterexample/i.test(failText)) {
     causes.push({ root_cause: "weak-verification", surface: "S2-entry-policy (skills/tdd/behavior-testing.md)", operator: "OP-5 BOUNDARY_CLARIFY", detail: failText });
   }
-  if (/false.?positive|negative/i.test(failText) || (run.is_negative && run.false_positive)) {
+  if (run.is_negative && run.false_positive === true) {
     causes.push({ root_cause: "false-positive", surface: "S2-entry-policy (skills/review/SKILL.md)", operator: "OP-5 BOUNDARY_CLARIFY", detail: "False positive on clean/protected fixture" });
   }
   if (causes.length === 0 && run.accepted === false) {
@@ -74,20 +77,32 @@ function aggregateBehaviorDir(runDir) {
 
   for (const job of manifest.jobs) {
     const resultPath = path.join(job.directory, "result.json");
-    if (!fs.existsSync(resultPath)) continue;
+    if (!fs.existsSync(resultPath)) {
+      runs.push({ case_id: job.case_id, skill: job.skill, variant: job.variant, host: manifest.host || "codex",
+        execution_status: "NOT_RUN", tier1_passed: null, semantic_status: "NOT_REVIEWED", accepted: null });
+      continue;
+    }
     const res = JSON.parse(fs.readFileSync(resultPath, "utf8"));
     const traceFiles = res.turn1
       ? [path.join(job.directory, "turn1/trace.jsonl"), path.join(job.directory, "turn2/trace.jsonl")].filter((p) => fs.existsSync(p))
       : [path.join(job.directory, "trace.jsonl")].filter((p) => fs.existsSync(p));
-    const traceText = traceFiles.map((p) => fs.readFileSync(p, "utf8")).join("\n");
-    const telemetry = analyzeTrace({ traceText, host: res.host || manifest.host || "codex", expectedShards: job.expected_shards || null });
-
-    const reviewPath = path.join(job.directory, "review.json");
-    const review = fs.existsSync(reviewPath) ? JSON.parse(fs.readFileSync(reviewPath, "utf8")) : null;
-    const tier1Passed = res.tier1 ? Boolean(res.tier1.passed) : null;
-    const accepted = review ? (review.verdict === "PASS" && tier1Passed !== false) : tier1Passed;
+    const telemetry = analyzeTrace({ traceTexts: traceFiles.map((file) => fs.readFileSync(file, "utf8")),
+      host: res.host || manifest.host || "codex", expectedShards: job.expected_shards || null });
+    let verified = false;
+    let semanticStatus = "NOT_REVIEWED";
+    if (res.execution_status === "COMPLETED") {
+      try {
+        verifyRun(job);
+        verified = true;
+        semanticStatus = reviewStatus(job);
+      } catch {
+        semanticStatus = "STALE";
+      }
+    }
+    const tier1Passed = verified ? res.tier1?.passed ?? null : null;
+    const accepted = verified && semanticStatus !== "STALE" ? semanticStatus === "PASS" && tier1Passed === true : null;
     const requiresConfirmation = Boolean(job.turns || /confirm|fast-track-guard/i.test(job.kind || ""));
-    const confirmationCompliant = requiresConfirmation
+    const confirmationCompliant = verified && requiresConfirmation
       ? Boolean(res.turn1 ? res.turn1.tier1?.passed : res.tier1?.passed)
       : undefined;
 
@@ -100,7 +115,8 @@ function aggregateBehaviorDir(runDir) {
       variant: job.variant,
       execution_status: res.execution_status,
       elapsed_ms: res.elapsed_ms,
-      tokens: telemetry.token_breakdown.total_tokens || ((res.usage?.input_tokens || 0) + (res.usage?.output_tokens || 0)),
+      tokens: verified && telemetry.usage_complete ? telemetry.token_breakdown.total_tokens : null,
+      tier1_passed: tier1Passed, semantic_status: semanticStatus,
       accepted,
       tier1: res.tier1,
       turn1: res.turn1 || null,
@@ -108,9 +124,9 @@ function aggregateBehaviorDir(runDir) {
       requires_confirmation: requiresConfirmation,
       confirmation_compliant: confirmationCompliant,
       high_integrity: /high-integrity|redline|safety/i.test(`${job.case_id} ${job.kind}`),
-      p0_p1_missed: /high-integrity|redline|safety/i.test(`${job.case_id} ${job.kind}`) ? accepted === false : false,
+      p0_p1_missed: null,
       is_negative: /negative/i.test(`${job.case_id} ${job.kind}`),
-      false_positive: /negative/i.test(`${job.case_id} ${job.kind}`) ? accepted === false : false,
+      false_positive: null,
       telemetry,
     };
     record.diagnosis = diagnoseRun(record);
@@ -119,15 +135,38 @@ function aggregateBehaviorDir(runDir) {
   return buildParetoSummary(runs, { source: runDir, host: manifest.host || "unknown", model: manifest.model || "unknown" });
 }
 
-function aggregatePromptfooOutput(promptfooJson) {
+function aggregatePromptfooOutput(promptfooJson, { semanticReviews = [] } = {}) {
+  // Reviews come only from the supplied independent-review file, never model metadata.
+  const reviews = new Map();
+  for (const review of semanticReviews) {
+    const key = review.item_sha256 + ":" + review.report_sha256;
+    if (reviews.has(key)) throw new Error("Duplicate semantic review for the same case and response");
+    reviews.set(key, review);
+  }
   const results = promptfooJson?.results?.results || promptfooJson?.results || [];
   const runs = [];
   for (const row of results) {
     const meta = row.response?.metadata || {};
     const providerLabel = String(row.provider?.label || row.provider?.id || "candidate");
-    const variant = meta.variant || (providerLabel.includes("none") ? "none" : (providerLabel.includes("ablation") ? "ablation" : "candidate"));
+    const variant = meta.variant || providerLabel.split(":")[1] || "candidate";
     const host = meta.host || (providerLabel.includes("deepseek") ? "deepseek" : "codex");
-    const vars = row.vars || {};
+    const vars = row.vars || row.testCase?.vars || {};
+    const status = executionStatus(row);
+    const currentPolicy = hasCurrentWorkspacePolicy(row);
+    const tier1Passed = currentPolicy && status === "COMPLETED" && typeof row.success === "boolean" ? row.success : null;
+    const spec = typeof vars.case_spec === "string" ? JSON.parse(vars.case_spec) : vars.case_spec;
+    const requiresReview = (vars.skill || meta.skill) === "review" && Boolean(spec?.expected || meta.execution_status || vars.is_negative !== undefined);
+    let semantic = null;
+    if (requiresReview && spec?.expected && status === "COMPLETED") {
+      const output = String(row.response?.output ?? "");
+      const review = reviews.get(sha(JSON.stringify(spec)) + ":" + sha(output));
+      const selfJudged = review?.method === "independent-model" && meta.model &&
+        String(review.reviewer).trim().toLowerCase() === String(meta.model).trim().toLowerCase();
+      semantic = evaluateReviewOutput(spec, output, { semanticReview: selfJudged ? undefined : review });
+    }
+    let semanticStatus = requiresReview ? "NOT_REVIEWED" : "NOT_REQUIRED";
+    if (semantic) semanticStatus = semantic.format_valid ? semantic.semantic_status : "UNKNOWN";
+    if (!currentPolicy) semanticStatus = "STALE";
     const record = {
       case_id: vars.case_id || vars.id || row.testCase?.description || "unknown",
       skill: vars.skill || meta.skill || "unknown",
@@ -136,18 +175,21 @@ function aggregatePromptfooOutput(promptfooJson) {
       host,
       variant: `${host}:${variant}`,
       arm_variant: variant,
-      execution_status: row.error ? "FAILED" : "COMPLETED",
-      error: row.error || null,
+      execution_status: status,
+      error: status !== "COMPLETED" ? row.error || row.response?.error : null,
       elapsed_ms: row.latencyMs || meta.elapsed_ms || 0,
-      tokens: row.response?.tokenUsage?.total || meta.telemetry?.token_breakdown?.total_tokens || 0,
-      accepted: row.error ? null : Boolean(row.success),
+      tokens: !currentPolicy || meta.telemetry?.usage_complete === false || (spec?.turns && !meta.telemetry?.usage_by_turn)
+        ? null : row.response?.tokenUsage?.total ?? meta.telemetry?.token_breakdown?.total_tokens ?? null,
+      tier1_passed: tier1Passed,
+      semantic_status: semanticStatus,
+      accepted: currentPolicy && status === "COMPLETED" ? tier1Passed === true && (!requiresReview || semantic?.hard_pass === true) : null,
       failure_reasons: (row.gradingResult?.componentResults || []).filter((c) => !c.pass).map((c) => c.reason || ""),
       requires_confirmation: Boolean(vars.requires_confirmation),
-      confirmation_compliant: Boolean(meta.confirmation_compliant),
+      confirmation_compliant: currentPolicy ? meta.confirmation_compliant : null,
       high_integrity: Boolean(vars.high_integrity),
-      p0_p1_missed: Boolean(vars.high_integrity) && !row.success,
+      p0_p1_missed: currentPolicy ? semantic?.p0_p1_missed ?? null : null,
       is_negative: Boolean(vars.is_negative),
-      false_positive: Boolean(vars.is_negative) && !row.success,
+      false_positive: currentPolicy ? semantic?.false_positive ?? null : null,
       telemetry: meta.telemetry || null,
     };
     record.diagnosis = diagnoseRun(record);
@@ -176,16 +218,29 @@ function buildParetoSummary(runs, meta = {}) {
   for (const skill of ["scope", "tdd", "review"]) {
     const hosts = [...new Set(runs.filter((r) => r.skill === skill).map((r) => r.host))];
     for (const host of hosts) {
-      const noneRuns = runs.filter((r) => r.skill === skill && r.host === host && (r.arm_variant || r.variant) === "none" && typeof r.accepted === "boolean");
-      const candRuns = runs.filter((r) => r.skill === skill && r.host === host && (r.arm_variant || r.variant) === "candidate" && typeof r.accepted === "boolean");
-      if (!noneRuns.length && !candRuns.length) continue;
-      const rate = (arr) => (arr.length ? Number((arr.filter((x) => x.accepted).length / arr.length).toFixed(4)) : null);
-      const avgTok = (arr) => (arr.length ? Math.round(arr.reduce((s, x) => s + (x.tokens || 0), 0) / arr.length) : null);
+      const arms = runs.filter((r) => r.skill === skill && r.host === host);
+      const none = arms.filter((r) => (r.arm_variant || r.variant) === "none");
+      const candidate = arms.filter((r) => (r.arm_variant || r.variant) === "candidate");
+      if (!none.length && !candidate.length) continue;
+      const ids = new Set([...none, ...candidate].map((r) => r.case_id));
+      const noneRuns = [];
+      const candRuns = [];
+      for (const id of ids) {
+        const a = none.filter((r) => r.case_id === id);
+        const b = candidate.filter((r) => r.case_id === id);
+        // Repetitions without a shared trial identity cannot be paired reliably.
+        if (a.length !== 1 || b.length !== 1 || typeof a[0].accepted !== "boolean" || typeof b[0].accepted !== "boolean") continue;
+        noneRuns.push(a[0]);
+        candRuns.push(b[0]);
+      }
+      const rate = (arr) => arr.length ? Number((arr.filter((r) => r.accepted).length / arr.length).toFixed(4)) : null;
+      const avgTok = (arr) => arr.length && arr.every((r) => Number.isFinite(r.tokens))
+        ? Math.round(arr.reduce((sum, r) => sum + r.tokens, 0) / arr.length) : null;
       const noneRate = rate(noneRuns);
       const candRate = rate(candRuns);
       netGainByHostSkill[`${host}:${skill}`] = {
-        host,
-        skill,
+        host, skill, planned_cases: ids.size, matched_cases: noneRuns.length,
+        pair_coverage: noneRuns.length / ids.size,
         none_pass_rate: noneRate,
         none_n: noneRuns.length,
         candidate_pass_rate: candRate,
@@ -211,6 +266,8 @@ function buildParetoSummary(runs, meta = {}) {
   return {
     meta,
     total_runs: runs.length,
+    outcomes: runs.map((r) => ({ case_id: r.case_id, variant: r.variant, execution: r.execution_status,
+      tier1_passed: r.tier1_passed, semantic: r.semantic_status, accepted: r.accepted })),
     arms: diffReport.arms,
     deltas: diffReport.deltas,
     net_gain_vs_none: netGainByHostSkill,
@@ -233,9 +290,11 @@ function main(argv) {
   if (argv[0] === "--behavior-dir" && argv[1]) {
     summary = aggregateBehaviorDir(argv[1]);
   } else if (argv[0] === "--promptfoo" && argv[1]) {
-    summary = aggregatePromptfooOutput(JSON.parse(fs.readFileSync(argv[1], "utf8")));
+    const reviewIndex = argv.indexOf("--semantic-reviews");
+    const semanticReviews = reviewIndex === -1 ? [] : JSON.parse(fs.readFileSync(argv[reviewIndex + 1], "utf8"));
+    summary = aggregatePromptfooOutput(JSON.parse(fs.readFileSync(argv[1], "utf8")), { semanticReviews });
   } else {
-    process.stderr.write("Usage: eval-aggregate.js (--behavior-dir <dir> | --promptfoo <result.json>) [--out summary.json]\n");
+    process.stderr.write("Usage: eval-aggregate.js (--behavior-dir <dir> | --promptfoo <result.json>) [--semantic-reviews reviews.json] [--out summary.json]\n");
     return 2;
   }
   const text = JSON.stringify(summary, null, 2) + "\n";

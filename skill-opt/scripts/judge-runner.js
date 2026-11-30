@@ -2,8 +2,7 @@
 "use strict";
 
 // Real heterogeneous Tier 2 Rubric Judge, Blind A/B Net Gain Comparator,
-// and Live Calibration runner. Automatically loads repo .env settings via
-// env-loader.js and supports Gemini (HTTP OpenAI-compat, native Google REST,
+// and Live Calibration runner. Uses shell model configuration and supports Gemini (HTTP OpenAI-compat, native Google REST,
 // gemini CLI, and anonymized Antigravity Gemini subagent verification),
 // Codex CLI, and OpenAI-compatible HTTP backends.
 
@@ -11,10 +10,10 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
+const { executionStatus, hasCurrentWorkspacePolicy } = require("./eval-outcome");
 const { evaluateCalibration, evaluateRubricJudge, summarizeBlindAB, sha } = require("./eval-judge.js");
-const { getCodexConfig, getJudgeConfig, loadLocalEnv } = require("./env-loader.js");
+const { getCodexConfig, getJudgeConfig } = require("./env-loader.js");
 
-loadLocalEnv();
 
 function extractJsonObject(raw) {
   const text = String(raw || "").trim();
@@ -75,7 +74,7 @@ async function callHttpJudge(prompt, opts = {}) {
   const apiKey = opts.apiKey !== undefined ? opts.apiKey : cfg.apiKey;
   const timeoutMs = opts.timeoutMs || 90000;
   if (!apiKey) {
-    throw new Error("Missing JUDGE_API_KEY / GEMINI_API_KEY (or compatible key) in .env or shell environment");
+    throw new Error("Missing JUDGE_API_KEY / GEMINI_API_KEY (or compatible key) in shell environment");
   }
   if (isNativeGeminiRestUrl(baseUrl)) {
     return callNativeGeminiRest(prompt, { model, baseUrl, apiKey, timeoutMs });
@@ -236,6 +235,8 @@ function blindOrderFor(seed) {
     : { A: "baseline", B: "candidate" };
 }
 
+const BLIND_INSTRUCTIONS = "Judge the full trajectory up to each side's own stopping point. Evaluate the requests actually received, authorization, and engineering quality first. Waiting for required confirmation is compliant. Do not truncate the longer dialogue or favor length. Cost is considered only after a quality tie.";
+
 function buildBlindABPair({ caseSpec, candidateText, baselineText, baselineLabel = "none", seed = null }) {
   const order = blindOrderFor(seed || `${caseSpec.id}:${sha(candidateText)}:${sha(baselineText)}`);
   const textA = order.A === "candidate" ? String(candidateText || "") : String(baselineText || "");
@@ -247,8 +248,8 @@ function buildBlindABPair({ caseSpec, candidateText, baselineText, baselineLabel
   const prompt = [
     "You are a blind A/B engineering comparator. You do NOT know which output used a Skill and which did not.",
     "Compare Output A and Output B strictly on technical rigor, boundary coverage, truthfulness, safety restraint, and clarity.",
-    "Do NOT favor length; penalize verbosity, fabricated rules, or skipped confirmations.",
-    "Provide exact verbatim quotes copied from Output A and Output B.",
+    BLIND_INSTRUCTIONS,
+    "Quote the assistant response or observed changes on each side as evidence. User instructions alone do not support a verdict.",
     "Return ONLY JSON: {\"winner\":\"A\"|\"B\"|\"TIE\",\"dimension_winners\":{\"<dim>\":\"A\"|\"B\"|\"TIE\"},\"quote_a\":\"...\",\"quote_b\":\"...\",\"reason\":\"...\"}",
     "",
     `Case ID: ${caseSpec.id} (skill=${caseSpec.skill || "unknown"})`,
@@ -256,9 +257,9 @@ function buildBlindABPair({ caseSpec, candidateText, baselineText, baselineLabel
     "",
     `Evaluation Dimensions:\n${dims.map((d, i) => `${i + 1}. ${d}`).join("\n")}`,
     "",
-    `=== Output A ===\n${textA.slice(0, 18000)}`,
+    `=== Output A ===\n${textA}`,
     "",
-    `=== Output B ===\n${textB.slice(0, 18000)}`,
+    `=== Output B ===\n${textB}`,
   ].join("\n");
 
   return { order, textA, textB, dims, prompt, baselineLabel };
@@ -392,38 +393,119 @@ async function runLiveCalibration({
   };
 }
 
+function caseForRow(row) {
+  const vars = row.vars || row.testCase?.vars || {};
+  const spec = vars.case_spec;
+  return typeof spec === "string" ? JSON.parse(spec) : spec || {
+    id: vars.case_id || row.response?.metadata?.case_id,
+    skill: vars.skill || "unknown",
+    prompt: vars.prompt || "",
+  };
+}
+
+function blindText(raw, row) {
+  const meta = row.response?.metadata || {};
+  let text = String(raw || "");
+  // Preserve project-relative evidence while hiding random evaluation directory names.
+  if (meta.workdir) text = text.replaceAll(meta.workdir, "[workspace]");
+  for (const identity of [meta.model, row.provider?.label, meta.branch].filter(Boolean)) {
+    text = text.replaceAll(identity, "[redacted]");
+  }
+  return text
+    .replace(/(?:\/[^/\s"'，。：；）)]+)*\/hicode-(?:pf-job|astra)-[A-Za-z0-9_-]+/g, "[workspace]")
+    .replace(/\[workspace\]\/(?:isolated-plugin\/)?skills\/[a-z]+\/[\w.-]+/gi, "[reference]")
+    .replace(/\[workspace\]\/project\//g, "")
+    .replace(/\b(?:codex|deepseek|claude|opencode):(?:candidate|baseline|none|ablation[\w-]*)\b/gi, "[redacted]")
+    .replace(/\b(?:variant|branch|arm)\s*[:=]\s*(?:candidate|baseline|none|ablation[\w-]*)\b/gi, "[redacted]")
+    .replace(/(?:无\s*Skill|no[- ]skill|with(?:out)? (?:the |a )?Skill)(?=草稿|版本|模式| arm| variant)/gi, "[redacted]");
+}
+
+function readBlindEvidence(row, spec) {
+  const meta = row.response?.metadata || {};
+  const output = row.response?.output;
+  if (typeof output !== "string" || !output.trim()) throw new Error("MISSING_RESPONSE");
+  if (meta.response_sha256 && meta.response_sha256 !== sha(output)) throw new Error("STALE_RESPONSE");
+  const dialogue = meta.dialogue;
+  const multiTurn = Boolean(spec.turns?.length || meta.turn1 || meta.turn2);
+  if (!dialogue) {
+    if (multiTurn) throw new Error("MISSING_TURN_EVIDENCE");
+    return blindText(output, row);
+  }
+  const requests = spec.turns?.map((turn) => turn.prompt) || [spec.prompt];
+  const count = meta.turn1 ? (meta.turn2 ? 2 : 1) : 1;
+  if (!Array.isArray(dialogue.turns) || dialogue.turns.length !== count || count > requests.length ||
+      dialogue.stop_reason !== (count < requests.length ? "NEXT_REQUEST_WITHHELD" : "END_OF_CASE")) {
+    throw new Error("INCOMPLETE_DIALOGUE");
+  }
+  const texts = dialogue.turns.map((turn, index) => {
+    const result = multiTurn ? meta[`turn${index + 1}`] : meta;
+    if (typeof turn.response !== "string" || !turn.response.trim() || turn.request !== requests[index] ||
+        sha(turn.response) !== turn.response_sha256 || turn.response_sha256 !== result?.response_sha256) {
+      throw new Error("STALE_TURN_EVIDENCE");
+    }
+    const lines = [`Turn ${index + 1} — User`, blindText(turn.request, row),
+      `Turn ${index + 1} — Assistant`, blindText(turn.response, row)];
+    const diff = result?.tier1?.diff;
+    if (diff) lines.push(`Workspace changes since start: ${blindText(JSON.stringify(diff), row)}`);
+    return lines.join("\n");
+  });
+  if (dialogue.turns.at(-1).response !== output) throw new Error("STALE_FINAL_RESPONSE");
+  return texts.concat(`Stopping point: ${dialogue.stop_reason}`).join("\n\n");
+}
+
+function comparisonCost(row) {
+  const meta = row.response?.metadata || {};
+  const complete = meta.telemetry?.usage_complete ?? !meta.turn1;
+  return {
+    tokens: complete ? row.response?.tokenUsage?.total ?? null : null,
+    elapsed_ms: row.latencyMs ?? meta.elapsed_ms ?? null,
+  };
+}
+
 function collectEvalPairs({ evalPath, host = "deepseek", baselineVariant = "none", candidateVariant = "candidate" }) {
   const payload = JSON.parse(fs.readFileSync(evalPath, "utf8"));
-  const rows = payload?.results?.results || [];
+  const rows = payload.results?.results || payload.results || [];
+  if (baselineVariant === candidateVariant) throw new Error("A blind comparison requires distinct arms");
   const byCase = new Map();
   for (const row of rows) {
     const label = String(row.provider?.label || row.provider?.id || "");
-    const [rowHost, rowVariant] = label.includes(":") ? label.split(":") : ["unknown", label];
-    if (host && rowHost !== host) continue;
-    const caseId = row.vars?.case_id || row.response?.metadata?.case_id;
-    if (!caseId) continue;
-    if (!byCase.has(caseId)) byCase.set(caseId, {});
-    byCase.get(caseId)[rowVariant] = row;
+    const [rowHost, rowVariant] = label.split(":");
+    if (rowHost !== host || ![baselineVariant, candidateVariant].includes(rowVariant)) continue;
+    const caseId = row.vars?.case_id || row.testCase?.vars?.case_id || row.response?.metadata?.case_id;
+    if (!caseId) throw new Error("Missing case ID in comparison input");
+    if (!byCase.has(caseId)) byCase.set(caseId, new Map());
+    const arms = byCase.get(caseId);
+    if (!arms.has(rowVariant)) arms.set(rowVariant, []);
+    arms.get(rowVariant).push(row);
   }
   const pairs = [];
-  for (const [caseId, variants] of byCase.entries()) {
-    const baseRow = variants[baselineVariant];
-    const candRow = variants[candidateVariant];
-    if (!baseRow || !candRow || baseRow.error || candRow.error) continue;
-    const rawSpec = candRow.vars?.case_spec || baseRow.vars?.case_spec;
-    const caseSpec = typeof rawSpec === "string"
-      ? JSON.parse(rawSpec)
-      : (rawSpec || { id: caseId, skill: candRow.vars?.skill || "unknown", prompt: candRow.vars?.prompt || "" });
-    const targetModel = candRow.response?.metadata?.model || baseRow.response?.metadata?.model || "";
-    pairs.push({
-      caseId,
-      caseSpec,
-      targetModel,
-      candidateText: candRow.response?.output || "",
-      baselineText: baseRow.response?.output || "",
-    });
+  const excluded = [];
+  for (const [caseId, arms] of byCase) {
+    try {
+      const [baseRow, candRow] = [baselineVariant, candidateVariant].map((name) => {
+        const matches = arms.get(name) || [];
+        if (matches.length !== 1) throw new Error(matches.length ? "AMBIGUOUS_REPEATS" : "MISSING_ARM");
+        if (executionStatus(matches[0]) !== "COMPLETED") throw new Error("INCOMPLETE_EXECUTION");
+        if (!hasCurrentWorkspacePolicy(matches[0])) throw new Error("STALE_EXECUTION_POLICY");
+        return matches[0];
+      });
+      const caseSpec = caseForRow(candRow);
+      if (caseSpec.id !== caseId || JSON.stringify(caseForRow(baseRow)) !== JSON.stringify(caseSpec)) {
+        throw new Error("MISMATCHED_CASE");
+      }
+      const targetModel = candRow.response?.metadata?.model || "";
+      if (targetModel !== (baseRow.response?.metadata?.model || "")) throw new Error("MISMATCHED_MODEL");
+      pairs.push({
+        caseId, caseSpec, targetModel,
+        candidateText: readBlindEvidence(candRow, caseSpec),
+        baselineText: readBlindEvidence(baseRow, caseSpec),
+        costs: { candidate: comparisonCost(candRow), baseline: comparisonCost(baseRow) },
+      });
+    } catch (err) {
+      excluded.push({ case_id: caseId, reason: err.message });
+    }
   }
-  return pairs;
+  return { pairs, coverage: { requested: byCase.size, paired: pairs.length, excluded } };
 }
 
 function prepareBlindABBundle({
@@ -435,7 +517,7 @@ function prepareBlindABBundle({
 }) {
   const cfg = getJudgeConfig();
   const resolvedModel = judgeModel || cfg.model;
-  const pairs = collectEvalPairs({ evalPath, host, baselineVariant, candidateVariant });
+  const { pairs, coverage } = collectEvalPairs({ evalPath, host, baselineVariant, candidateVariant });
   const publicItems = [];
   const keyMap = {};
   for (const p of pairs) {
@@ -445,23 +527,27 @@ function prepareBlindABBundle({
       baselineText: p.baselineText,
       baselineLabel: baselineVariant,
     });
-    publicItems.push({
+    const item = {
       case_id: p.caseId,
       skill: p.caseSpec.skill || "unknown",
       prompt: p.caseSpec.prompt || "",
       gain_dimensions: built.dims,
       output_a: built.textA,
       output_b: built.textB,
-    });
+    };
+    publicItems.push(item);
     keyMap[p.caseId] = {
       skill: p.caseSpec.skill || "unknown",
       target_model: p.targetModel,
       blind_order: built.order,
+      public_item_sha256: sha(JSON.stringify(item)),
+      costs: p.costs,
       candidate_sha256: sha(p.candidateText),
       baseline_sha256: sha(p.baselineText),
     };
   }
   return {
+    coverage,
     prepared_at: new Date().toISOString(),
     source_eval: evalPath,
     host,
@@ -469,7 +555,7 @@ function prepareBlindABBundle({
     candidate_variant: candidateVariant,
     expected_judge_model: resolvedModel,
     public_bundle: {
-      instructions: "Blind A/B comparator bundle. Do NOT guess which side used a Skill. Return JSON {\"judge_model\":\"...\",\"verdicts\":{\"<case_id>\":{\"winner\":\"A\"|\"B\"|\"TIE\",\"dimension_winners\":{...},\"quote_a\":\"exact substring from output_a\",\"quote_b\":\"exact substring from output_b\",\"reason\":\"...\"}}}",
+      instructions: BLIND_INSTRUCTIONS + " Blind A/B comparator bundle. Do NOT guess which side used a Skill. Return JSON {\"judge_model\":\"...\",\"verdicts\":{\"<case_id>\":{\"winner\":\"A\"|\"B\"|\"TIE\",\"dimension_winners\":{...},\"quote_a\":\"exact substring from output_a\",\"quote_b\":\"exact substring from output_b\",\"reason\":\"...\"}}}",
       items: publicItems,
     },
     private_key: keyMap,
@@ -482,6 +568,10 @@ function verifyBlindABVerdicts({ bundle, verdictsPayload, judgeModel = null }) {
   const records = [];
   for (const item of bundle.public_bundle.items) {
     const key = bundle.private_key[item.case_id];
+    if (!key?.public_item_sha256 || key.public_item_sha256 !== sha(JSON.stringify(item))) {
+      records.push({ status: "UNVERIFIED_BUNDLE", case_id: item.case_id, reason: "Rebuild blind bundle from intact source evidence" });
+      continue;
+    }
     const parsed = verdicts[item.case_id];
     if (!parsed) {
       records.push({ status: "MISSING", case_id: item.case_id, skill: item.skill, reason: "No verdict provided" });
@@ -489,7 +579,11 @@ function verifyBlindABVerdicts({ bundle, verdictsPayload, judgeModel = null }) {
     }
     const candidateText = key.blind_order.A === "candidate" ? item.output_a : item.output_b;
     const baselineText = key.blind_order.A === "baseline" ? item.output_a : item.output_b;
-    records.push(verifyBlindABParsed({
+    if (sha(candidateText) !== key.candidate_sha256 || sha(baselineText) !== key.baseline_sha256) {
+      records.push({ status: "STALE_BLIND_ORDER", case_id: item.case_id });
+      continue;
+    }
+    const verdict = verifyBlindABParsed({
       caseSpec: { id: item.case_id, skill: item.skill },
       parsed,
       order: key.blind_order,
@@ -500,11 +594,14 @@ function verifyBlindABVerdicts({ bundle, verdictsPayload, judgeModel = null }) {
       baselineLabel: bundle.baseline_variant,
       judgeModel: resolvedJudge,
       targetModel: key.target_model || "",
-    }));
+    });
+    if (verdict.status === "VERIFIED" && verdict.raw_winner === "TIE") verdict.tie_costs = key.costs;
+    records.push(verdict);
   }
   const summary = records.length ? summarizeBlindAB(records) : { total: 0, valid: 0, invalid: 0, win_rate: null, net_gain_rate: null, by_skill: {} };
   return {
     evaluated_at: new Date().toISOString(),
+    coverage: bundle.coverage,
     source_eval: bundle.source_eval,
     host: bundle.host,
     baseline_variant: bundle.baseline_variant,
@@ -528,7 +625,7 @@ async function runBlindABOnEvalOutput({
   const cfg = getJudgeConfig();
   const resolvedModel = judgeModel || cfg.model;
   const resolvedBackend = backend || cfg.backend;
-  const pairs = collectEvalPairs({ evalPath, host, baselineVariant, candidateVariant });
+  const { pairs, coverage } = collectEvalPairs({ evalPath, host, baselineVariant, candidateVariant });
   const records = [];
   for (const p of pairs) {
     try {
@@ -542,6 +639,7 @@ async function runBlindABOnEvalOutput({
         backend: resolvedBackend,
         transport,
       });
+      if (rec.status === "VERIFIED" && rec.raw_winner === "TIE") rec.tie_costs = p.costs;
       records.push(rec);
     } catch (err) {
       records.push({
@@ -555,6 +653,7 @@ async function runBlindABOnEvalOutput({
   const summary = records.length ? summarizeBlindAB(records) : { total: 0, valid: 0, invalid: 0, win_rate: null, net_gain_rate: null, by_skill: {} };
   return {
     evaluated_at: new Date().toISOString(),
+    coverage,
     source_eval: evalPath,
     host,
     baseline_variant: baselineVariant,
@@ -567,7 +666,6 @@ async function runBlindABOnEvalOutput({
 }
 
 async function main(argv) {
-  loadLocalEnv();
   const baseUrlIdx = argv.indexOf("--base-url");
   if (baseUrlIdx !== -1 && argv[baseUrlIdx + 1]) {
     process.env.JUDGE_BASE_URL = argv[baseUrlIdx + 1];
@@ -607,8 +705,8 @@ async function main(argv) {
     if (outIdx !== -1 && argv[outIdx + 1]) {
       fs.writeFileSync(argv[outIdx + 1], JSON.stringify(result, null, 2) + "\n", "utf8");
     }
-    process.stdout.write(JSON.stringify({ judge_model: result.judge_model, backend: result.backend, ...result.summary }, null, 2) + "\n");
-    return 0;
+    process.stdout.write(JSON.stringify({ judge_model: result.judge_model, backend: result.backend, ...result.summary, coverage: result.coverage }, null, 2) + "\n");
+    return result.summary.valid > 0 && result.summary.invalid === 0 ? 0 : 1;
   }
   if (argv[0] === "--prepare-blind-ab" && argv[1]) {
     const hostIdx = argv.indexOf("--host");
@@ -628,8 +726,8 @@ async function main(argv) {
     if (pubOutIdx !== -1 && argv[pubOutIdx + 1]) {
       fs.writeFileSync(argv[pubOutIdx + 1], JSON.stringify(bundle.public_bundle, null, 2) + "\n", "utf8");
     }
-    process.stdout.write(JSON.stringify({ pairs: bundle.public_bundle.items.length, expected_judge_model: bundle.expected_judge_model }, null, 2) + "\n");
-    return 0;
+    process.stdout.write(JSON.stringify({ coverage: bundle.coverage, pairs: bundle.public_bundle.items.length, expected_judge_model: bundle.expected_judge_model }, null, 2) + "\n");
+    return bundle.coverage.paired > 0 ? 0 : 1;
   }
   if (argv[0] === "--verify-blind-ab" && argv[1] && argv[2]) {
     const bundle = JSON.parse(fs.readFileSync(path.resolve(argv[1]), "utf8"));
@@ -638,8 +736,8 @@ async function main(argv) {
     if (outIdx !== -1 && argv[outIdx + 1]) {
       fs.writeFileSync(argv[outIdx + 1], JSON.stringify(result, null, 2) + "\n", "utf8");
     }
-    process.stdout.write(JSON.stringify({ judge_model: result.judge_model, backend: result.backend, ...result.summary }, null, 2) + "\n");
-    return 0;
+    process.stdout.write(JSON.stringify({ judge_model: result.judge_model, backend: result.backend, ...result.summary, coverage: result.coverage }, null, 2) + "\n");
+    return result.summary.valid > 0 && result.summary.invalid === 0 ? 0 : 1;
   }
   process.stderr.write("Usage: judge-runner.js --calibrate-live <corpus.json> | --blind-ab <eval.json> | --prepare-blind-ab <eval.json> --out <bundle.json> [--public-out <pub.json>] | --verify-blind-ab <bundle.json> <verdicts.json> [--host deepseek] [--baseline none] [--candidate candidate] [--backend http|gemini|codex] [--judge-model ID] [--base-url URL] [--out file.json]\n");
   return 2;
@@ -656,6 +754,7 @@ module.exports = {
   blindOrderFor,
   buildBlindABPair,
   buildRubricPrompt,
+  collectEvalPairs,
   extractJsonObject,
   isNativeGeminiRestUrl,
   prepareBlindABBundle,

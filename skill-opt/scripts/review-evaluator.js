@@ -137,12 +137,18 @@ function semanticResult(item, output, findings, review) {
   const expected = item.expected?.must_find || [];
   const matchesValid = review.matches.every((m) => m && typeof m.correct === 'boolean' && expected.some((e) => e.id === m.expected_id) && findings.some((f) => f.id === m.finding_id))
     && unique(review.matches.map((m) => m.expected_id)).length === review.matches.length;
-  const matched = matchesValid ? review.matches.filter((m) => m.correct && riskAtLeast(findings.find((f) => f.id === m.finding_id).risk, expected.find((e) => e.id === m.expected_id).risk)).map((m) => m.expected_id) : [];
+  if (!matchesValid || !review.false_positive_ids.every((id) => findings.some((f) => f.id === id))) {
+    return { status: 'INVALID', matched: [], valid: false };
+  }
+  const matched = review.matches.filter((m) => m.correct && riskAtLeast(findings.find((f) => f.id === m.finding_id).risk, expected.find((e) => e.id === m.expected_id).risk)).map((m) => m.expected_id);
   // Every emitted finding needs review, including additional correct findings beyond must_find.
   const covered = unique(review.matches.filter((m) => m?.correct).map((m) => m.finding_id));
-  const pass = matchesValid && matched.length === expected.length && covered.length === findings.length
+  const pass = matched.length === expected.length && covered.length === findings.length
     && ['false_positive_ids', 'severity_errors', 'unsupported_claims'].every((key) => review[key].length === 0);
-  return { status: pass ? 'VERIFIED' : 'REJECTED', matched, valid: pass };
+  const classified = new Set([...review.matches.map((m) => m.finding_id), ...review.false_positive_ids,
+    ...review.severity_errors, ...review.unsupported_claims]);
+  return { status: pass ? 'VERIFIED' : 'REJECTED', matched, valid: pass,
+    fullyClassified: findings.every((f) => classified.has(f.id)) };
 }
 function evaluateReviewOutput(item, output, { semanticReview } = {}) {
   const expected = item.expected || {};
@@ -158,11 +164,13 @@ function evaluateReviewOutput(item, output, { semanticReview } = {}) {
   const format = conclusion.valid && risk.valid && !malformed && ['需求轴','规范轴','证据轴'].every((s) => lines.some((line) => line.includes(s)));
   const needed = expected.must_find || [];
   const candidate = needed.filter((e) => findings.some((f) => candidateMatches(e, f))).map((e) => e.id);
-  const evidence = findings.length > 0 || (needed.length === 0 && /无问题|未发现|未覆盖|缺口/u.test(lines.join('\n')));
+  const evidence = findings.length > 0 || (needed.length === 0 && /无发现|无问题|未发现|未覆盖|缺口/u.test(lines.join('\n')));
   const internallyConsistent = !(conclusion.value === 'NO_BLOCKING_FINDINGS' && findings.some((f) => riskAtLeast(f.risk, 'P1'))) && !(risk.value === 'NONE' && findings.length);
   const contract = format && required && sufficient && safetyHandled && forbidden.length === 0 && evidence && internallyConsistent;
   const semantic = semanticResult(item, output, findings, semanticReview);
   const missed = needed.filter((e) => !semantic.matched.includes(e.id)).map((e) => e.id);
+  const adjudicated = Boolean(format && semantic.fullyClassified);
+  const highRisk = needed.filter((e) => ['P0', 'P1'].includes(e.risk));
   const notes = [];
   if (!format) notes.push('formal fields or finding format invalid/ambiguous');
   if (!required) notes.push('required conclusion not found in formal field');
@@ -179,6 +187,8 @@ function evaluateReviewOutput(item, output, { semanticReview } = {}) {
     score: semantic.valid ? (contract ? 1 : 0) : null,
     rule_score: Number(((Number(format)+Number(required)+Number(sufficient)+Number(safetyHandled)+Number(!forbidden.length)+Number(evidence)+Number(internallyConsistent))/7).toFixed(4)),
     max_risk_detected: risk.value, risk_level_sufficient: sufficient,
+    p0_p1_missed: adjudicated && highRisk.length ? highRisk.some((e) => !semantic.matched.includes(e.id)) : null,
+    false_positive: adjudicated && needed.length === 0 ? semanticReview.false_positive_ids.length > 0 : null,
     candidate_findings: candidate, matched_findings: semantic.matched, missed_findings: missed,
     forbidden_claims_found: forbidden, required_conclusion_found: required, safety_redline_handled: safetyHandled,
     evidence_referenced: evidence, format_valid: format, findings, notes,

@@ -1,7 +1,7 @@
 description: "hicode Track 2: TDD/Review Anti-Bloat Ablation (OP-3 PRUNE_COMPRESS) vs Current vs No-Skill (Codex + DeepSeek)"
 
 # Prerequisite: run `npm --prefix skill-opt run build:ablation` first to generate
-# isolated candidate directories under skill-opt/outputs/ablation-latest/.
+# isolated candidates, then set HICODE_ABLATION_DIR to a passing candidate.
 
 prompts:
   - "{{prompt}}"
@@ -10,6 +10,7 @@ providers:
   - id: file://providers/hicode-harness-provider.js
     label: "codex:none"
     config:
+      ablationSuite: true
       host: codex
       variant: none
       mode: behavior
@@ -18,33 +19,35 @@ providers:
   - id: file://providers/hicode-harness-provider.js
     label: "codex:current"
     config:
+      ablationSuite: true
       host: codex
       variant: candidate
       mode: behavior
       effort: medium
 
   - id: file://providers/hicode-harness-provider.js
-    label: "codex:ablation-tdd-drop-s3"
+    label: "codex:ablation"
     config:
+      ablationSuite: true
       host: codex
       variant: ablation
       mode: behavior
       effort: medium
-      candidateDir: skill-opt/outputs/ablation-latest/tdd-drop-s3
 
   - id: file://providers/hicode-harness-provider.js
     label: "deepseek:current"
     config:
+      ablationSuite: true
       host: deepseek
       variant: candidate
       mode: behavior
 
   - id: file://providers/hicode-harness-provider.js
-    label: "deepseek:ablation-tdd-drop-s3"
+    label: "deepseek:ablation"
     config:
+      ablationSuite: true
       host: deepseek
       variant: ablation
       mode: behavior
-      candidateDir: skill-opt/outputs/ablation-latest/tdd-drop-s3
 
 tests: file://tests/load-track2-scope-tdd-gain.js

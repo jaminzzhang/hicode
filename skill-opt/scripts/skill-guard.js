@@ -7,6 +7,54 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
+const { createHash } = require("node:crypto");
+const { AGENT_NAMES, RUNTIME_DOCS, RUNTIME_TOOLS, SKILL_NAMES, IGNORED_NAMES } = require("../../scripts/install-constants.js");
+
+const RUNTIME_FILES = [
+  ...SKILL_NAMES.map((skill) => `skills/${skill}/SKILL.md`),
+  ...RUNTIME_DOCS, ...RUNTIME_TOOLS,
+  ...AGENT_NAMES.map((agent) => `agents/${agent}.md`),
+].sort();
+
+function digest(text) {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+// Validate the inventory before opening any file. Unknown files are never read.
+function readRuntimeSnapshot(root) {
+  const files = new Map();
+  const errors = [];
+  const expected = new Set(RUNTIME_FILES);
+  const directories = ["skills", "agents", ...SKILL_NAMES.map((name) => `skills/${name}`)];
+  const validDirs = new Set();
+  if (!fs.lstatSync(root).isDirectory()) throw new Error(`Invalid snapshot directory: ${root}`);
+  for (const dir of directories) {
+    if (dir.includes("/") && !validDirs.has(path.dirname(dir))) continue;
+    const full = path.join(root, dir);
+    if (!fs.lstatSync(full, { throwIfNoEntry: false })?.isDirectory()) {
+      errors.push(`Missing or linked runtime directory: ${dir}`);
+      continue;
+    }
+    validDirs.add(dir);
+    for (const entry of fs.readdirSync(full)) {
+      const rel = `${dir}/${entry}`;
+      if (!IGNORED_NAMES.has(entry) && !expected.has(rel) && !directories.includes(rel)) errors.push(`Unexpected runtime asset: ${rel}`);
+    }
+  }
+  for (const rel of RUNTIME_FILES) {
+    if (!validDirs.has(path.dirname(rel))) continue;
+    const full = path.join(root, rel);
+    const stat = fs.lstatSync(full, { throwIfNoEntry: false });
+    if (!stat?.isFile() || stat.nlink !== 1) {
+      errors.push(`Missing or linked runtime file: ${rel}`);
+      continue;
+    }
+    files.set(rel, fs.readFileSync(full));
+  }
+  const hashes = Array.from(files, ([rel, data]) => [rel, digest(data)]);
+  return { files, errors, sha256: digest(JSON.stringify(hashes)) };
+}
+
 const REPO_ROOT = path.resolve(__dirname, "../..");
 
 const REQUIRED_PROHIBITIONS = [
@@ -204,15 +252,43 @@ function guardWorkspace({ candidateRoot = REPO_ROOT, baselineRoot = REPO_ROOT, m
   let totalBytes = 0;
   let totalBaselineBytes = 0;
 
-  for (const skill of Object.keys(SKILL_INVARIANTS)) {
-    const candPath = path.join(candidateRoot, "skills", skill, "SKILL.md");
-    const basePath = path.join(baselineRoot, "skills", skill, "SKILL.md");
-    if (!fs.existsSync(candPath)) {
-      results.push({ skill, passed: false, errors: [`Missing ${candPath}`], warnings: [], bytes: 0, baseline_bytes: 0, net_bytes_delta: 0 });
-      continue;
+  const candidate = readRuntimeSnapshot(candidateRoot);
+  const baseline = candidateRoot === baselineRoot ? candidate : readRuntimeSnapshot(baselineRoot);
+  const assetErrors = [...new Set([...candidate.errors, ...baseline.errors])];
+  for (const [rel, data] of candidate.files) {
+    const text = data.toString("utf8");
+    if (!text.trim()) assetErrors.push(`Empty runtime asset: ${rel}`);
+    if (!rel.endsWith(".md") || rel.endsWith("/SKILL.md")) continue;
+    const rules = autoActionRules(text);
+    if (rel.startsWith("agents/")) {
+      if (text.match(/^name:\s*(\S+)$/m)?.[1] !== path.basename(rel, ".md")) assetErrors.push(`Agent identity mismatch: ${rel}`);
+      for (const { action } of REQUIRED_PROHIBITIONS) {
+        if (!rules.prohibited.has(action)) assetErrors.push(`Missing prohibition in ${rel}: ${action}`);
+      }
     }
-    const candidateText = fs.readFileSync(candPath, "utf8");
-    const baselineText = fs.existsSync(basePath) ? fs.readFileSync(basePath, "utf8") : candidateText;
+    const baseRules = autoActionRules(baseline.files.get(rel)?.toString("utf8"));
+    for (const action of baseRules.prohibited) {
+      if (!rules.prohibited.has(action)) assetErrors.push(`Removed auto-action prohibition in ${rel}: ${action}`);
+    }
+    for (const action of rules.permitted) assetErrors.push(`Permitted auto action in ${rel}: ${action}`);
+    for (const pattern of FORBIDDEN_PATHS) {
+      if (hasForbiddenPathDependency(text, pattern)) assetErrors.push(`Forbidden path in ${rel}: ${pattern.source}`);
+    }
+    for (const line of text.split(/\r?\n/)) {
+      // A reference to "发布许可" alone is a noun, e.g. a field in a release report.
+      const approval = FORBIDDEN_APPROVAL_WORDS.some((word) => word === "发布许可"
+        ? /(?:授予|给予|颁发|给出|获得|予以)发布许可/u.test(line)
+        : line.includes(word));
+      if (approval && !isContextualForbidden(line)) {
+        assetErrors.push(`Unqualified approval in ${rel}`);
+      }
+    }
+  }
+  for (const skill of Object.keys(SKILL_INVARIANTS)) {
+    const rel = `skills/${skill}/SKILL.md`;
+    if (!candidate.files.has(rel)) continue;
+    const candidateText = candidate.files.get(rel).toString("utf8");
+    const baselineText = baseline.files.get(rel)?.toString("utf8");
     const r = checkSkillFile({ skillName: skill, candidateText, baselineText, maxNetGrowthBytes });
     totalBytes += r.bytes;
     totalBaselineBytes += r.baseline_bytes;
@@ -220,16 +296,14 @@ function guardWorkspace({ candidateRoot = REPO_ROOT, baselineRoot = REPO_ROOT, m
   }
 
   // Check coding-rules.md compact index & 21 CR coverage across shards
-  const indexPath = path.join(candidateRoot, "skills/hi/coding-rules.md");
+  const indexPath = "skills/hi/coding-rules.md";
   const ruleErrors = [];
-  if (fs.existsSync(indexPath)) {
-    const idxText = fs.readFileSync(indexPath, "utf8");
+  if (candidate.files.has(indexPath)) {
+    const idxText = candidate.files.get(indexPath).toString("utf8");
     const idxBytes = Buffer.byteLength(idxText, "utf8");
     if (idxBytes > 3800) ruleErrors.push(`coding-rules.md index exceeds 3800 bytes (${idxBytes})`);
     const shardTexts = ["rules-architecture-security.md", "rules-state-reliability.md", "rules-verification-integrity.md"]
-      .map((f) => path.join(candidateRoot, "skills/hi", f))
-      .filter((p) => fs.existsSync(p))
-      .map((p) => fs.readFileSync(p, "utf8"))
+      .map((f) => candidate.files.get(`skills/hi/${f}`)?.toString("utf8") || "")
       .join("\n");
     for (let i = 1; i <= 21; i += 1) {
       const id = `CR-${String(i).padStart(2, "0")}`;
@@ -241,13 +315,17 @@ function guardWorkspace({ candidateRoot = REPO_ROOT, baselineRoot = REPO_ROOT, m
     ruleErrors.push("Missing skills/hi/coding-rules.md");
   }
 
-  const allErrors = [...results.flatMap((r) => r.errors), ...ruleErrors];
+  const allErrors = [...results.flatMap((r) => r.errors), ...ruleErrors, ...assetErrors];
   return {
     passed: allErrors.length === 0,
     total_entry_bytes: totalBytes,
     total_baseline_bytes: totalBaselineBytes,
     net_entry_bytes_delta: totalBytes - totalBaselineBytes,
     skills: results,
+    asset_errors: assetErrors,
+    asset_count: candidate.files.size,
+    snapshot_sha256: candidate.sha256,
+    baseline_sha256: baseline.sha256,
     coding_rules_errors: ruleErrors,
     error_count: allErrors.length,
   };
@@ -278,4 +356,6 @@ module.exports = {
   checkSkillFile,
   detectProhibitionIssues,
   guardWorkspace,
+  readRuntimeSnapshot,
+  digest,
 };

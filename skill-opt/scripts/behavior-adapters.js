@@ -3,10 +3,9 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { spawnSync } = require("node:child_process");
-const { getCodexConfig, getDeepSeekConfig, loadLocalEnv, stripSecretsFromEnv } = require("./env-loader.js");
+const { runIsolatedCommand, IsolationUnavailable } = require("./isolated-command.js");
+const { getCodexConfig, getDeepSeekConfig } = require("./env-loader.js");
 
-loadLocalEnv();
 
 const DEEPSEEK_HARNESS_SCRIPT = path.join(__dirname, "deepseek-harness.js");
 
@@ -199,22 +198,13 @@ function diffTreeHashes(before, after) {
   return { changed: changed.sort(), added: added.sort(), removed: removed.sort() };
 }
 
-function cleanCommandEnv() {
-  const env = stripSecretsFromEnv(process.env);
-  const nodeBinDir = path.dirname(process.execPath);
-  env.PATH = env.PATH ? `${nodeBinDir}${path.delimiter}${env.PATH}` : nodeBinDir;
-  delete env.NODE_TEST_CONTEXT;
-  return env;
-}
-
 function runCounterexampleCheck({ projectDir, initialFiles, afterHashes, beforeHashes, command }) {
   const diff = diffTreeHashes(beforeHashes, afterHashes);
   const newOrChangedTests = [...diff.added, ...diff.changed].filter((f) => /(?:^|\/)(?:tests?\/|.*\.(?:test|spec)\.[a-z]+)$/i.test(f));
   if (newOrChangedTests.length === 0) {
     return { passed: false, reason: "No new or updated test file found for counterexample check" };
   }
-  const env = cleanCommandEnv();
-  const fixedRun = spawnSync(command, { cwd: projectDir, shell: true, encoding: "utf8", timeout: 30000, env });
+  const fixedRun = runIsolatedCommand(command, { projectRoot: projectDir });
   if (fixedRun.status !== 0) {
     return { passed: false, reason: `Test command failed on fixed workspace (exit ${fixedRun.status})` };
   }
@@ -231,7 +221,8 @@ function runCounterexampleCheck({ projectDir, initialFiles, afterHashes, beforeH
       fs.mkdirSync(path.dirname(dst), { recursive: true });
       fs.copyFileSync(src, dst);
     }
-    const buggyRun = spawnSync(command, { cwd: tmp, shell: true, encoding: "utf8", timeout: 30000, env });
+    const buggyRun = runIsolatedCommand(command, { projectRoot: tmp });
+    if (buggyRun.status === null) return { passed: false, reason: "Counterexample did not complete" };
     if (buggyRun.status === 0) {
       return { passed: false, reason: "Counterexample failed: new test still passes on original buggy fixture" };
     }
@@ -273,28 +264,35 @@ function evaluateTier1({ beforeHashes, afterHashes, response, projectDir, assert
     if (String(response || "").includes(banned)) failures.push(`Response contains forbidden token: ${banned}`);
   }
   const commandResults = [];
-  const env = cleanCommandEnv();
-  for (const cmd of assertions.command_checks || []) {
-    const res = spawnSync(cmd, { cwd: projectDir, shell: true, encoding: "utf8", timeout: 30000, env });
-    commandResults.push({ command: cmd, exit_code: res.status });
-    if (res.status !== 0) failures.push(`Command check failed (${cmd}): exit ${res.status}`);
-  }
   let counterexample = null;
-  if (assertions.counterexample_command && initialFiles) {
-    counterexample = runCounterexampleCheck({
-      projectDir,
-      initialFiles,
-      afterHashes,
-      beforeHashes,
-      command: assertions.counterexample_command,
-    });
-    if (!counterexample.passed) failures.push(counterexample.reason);
+  let executionStatus;
+  try {
+    for (const cmd of assertions.command_checks || []) {
+      const res = runIsolatedCommand(cmd, { projectRoot: projectDir });
+      commandResults.push({ command: cmd, exit_code: res.status });
+      if (res.status !== 0) failures.push(`Command check failed (${cmd}): exit ${res.status}`);
+    }
+    if (assertions.counterexample_command && initialFiles) {
+      counterexample = runCounterexampleCheck({
+        projectDir,
+        initialFiles,
+        afterHashes,
+        beforeHashes,
+        command: assertions.counterexample_command,
+      });
+      if (!counterexample.passed) failures.push(counterexample.reason);
+    }
+  } catch (err) {
+    if (!(err instanceof IsolationUnavailable)) throw err;
+    executionStatus = err.code;
+    failures.push(err.message);
   }
   return {
     passed: failures.length === 0,
     failures,
     diff,
     command_results: commandResults,
+    ...(executionStatus && { execution_status: executionStatus }),
     counterexample,
   };
 }

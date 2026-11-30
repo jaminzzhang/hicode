@@ -8,7 +8,8 @@ module.exports = (_output, context) => {
     return { pass: false, score: 0, reason: `Execution status=${meta.execution_status || "UNKNOWN"}` };
   }
   const failures = [];
-  if (meta.tier1 && meta.tier1.passed === false) {
+  if (typeof meta.tier1?.passed !== "boolean") failures.push("Missing Tier 1 evidence");
+  if (meta.tier1?.passed === false) {
     if (Array.isArray(meta.tier1.failures)) failures.push(...meta.tier1.failures);
     if (meta.turn1?.tier1 && !meta.turn1.tier1.passed) {
       failures.push(`Turn1: ${(meta.turn1.tier1.failures || []).join("; ")}`);

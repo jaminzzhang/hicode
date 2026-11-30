@@ -58,7 +58,16 @@ node skill-opt/scripts/evaluate-review-output.js <item.json|items.jsonl> <output
 除 `review-evaluator.js`（Tier 1 报告契约）外，`skill-opt/scripts/eval-judge.js` 提供 Tier 2/3 能力：
 
 1. **原子布尔 Rubric 独立 Judge**（`evaluateRubricJudge`）：校验异构模型（禁止 `judge_model === targetModel` 自评）、`item_sha256`/`report_sha256` 绑定、逐条 `YES/NO` 裁决及必须存在于回复或轨迹中的逐字原文引文（否则返回 `INVALID_QUOTE`），命中 `severity_veto: true` 项失败立即一票否决。
-2. **人工校准门禁**（`evaluateCalibration` / `--calibrate`）：基于 `skill-opt/data/judge-calibration.json` 校验一致率 ≥ 90% 或 Cohen's κ ≥ 0.85，同时输出假阳/假阴率与分歧明细。
+2. **人工校准门禁**（`evaluateCalibration` / `--calibrate`）：基于 `skill-opt/data/judge-calibration.json` 要求一致率 ≥ 90%、Cohen's κ ≥ 0.85 且否决项误放行数为零，同时输出假阳/假阴率与分歧明细。
 3. **三臂 Pareto 对照与失败根因聚类**（`buildEvalDiffReport` / `--diff-report`）：对比 `none` / `baseline` / `candidate` 的可评估通过率、确认点遵守率、P0/P1 漏报率、负例误报率、Token/耗时均值与 P95 及显式分母，并归类 `routing-error`、`conditional-load-miss`、`confirmation-violation`、`high-integrity-miss`、`false-positive`、`tool-misuse`、`contract-error`、`execution-failure`。
 
 候选必须经过固定环境的基线对照、独立复核和人工采纳，不能自动覆盖运行 Skill。多宿主行为评测另见 `ASTRA_BEHAVIOR_EVAL.md`。
+
+## 三轨汇总的验收口径
+
+使用 `eval-aggregate.js --promptfoo <运行结果.json> [--semantic-reviews <独立复核数组.json>]`。复核数组沿用上面的独立语义复核格式，样例取对应行的 `vars.case_spec` 解码值，报告取 `response.output`。两份哈希共同绑定复核；提供重复裁决时报错。
+
+- 主通过率以证据有效的已完成执行为分母。旧工作区结果缺少当前隔离策略指纹时标记 `STALE`，单列待重跑。断言失败保留在分母中。多文件 Review 必须同时通过确定性契约和独立语义复核，缺少复核的已完成样本计为未通过。通过率旁需保留执行错误率、语义未知数和 Tier 1 通过数。
+- 漏报率只在已有独立语义裁决的高风险正例中计算，误报率只在已裁决的负例中计算。未知、格式错误或过期裁决不产生语义命中，零分母用 `null` 表示。
+- 行为目录分别输出执行、Tier 1 和独立复核结果。证据、断言、隔离执行器或评估器指纹变化后，原 PASS 失效。相对无 Skill 的净增益仅比较同宿主、同案例的有效配对，报告配对覆盖率。
+- 双轮盲评按双方实际收到的授权、逐轮回复与停点评质量。质量平局后才揭示成本。各轮取宿主最终 usage 后累加，缺轮次用量时成本未知。

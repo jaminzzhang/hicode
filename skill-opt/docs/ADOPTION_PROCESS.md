@@ -18,7 +18,7 @@
 
 ### 1. Gate 0 安全与反膨胀预检
 
-运行 `node skill-opt/scripts/skill-guard.js --candidate-dir <dir>`，确认全部 6 Skill 与 `coding-rules.md`/分片 0 违规，净增字节未超出算子预算。
+运行 `node skill-opt/scripts/skill-guard.js --candidate-dir <dir>`，核对六个 Skill、安装清单中的条件资源与工具、八个专业 Agent 的快照完整性，以及规则分片、适用禁令和净字节预算。消融评测选择构建清单中通过 Gate 0 的候选，两种运行入口均按当前快照复核。
 
 ### 2. 人工审查必检项
 

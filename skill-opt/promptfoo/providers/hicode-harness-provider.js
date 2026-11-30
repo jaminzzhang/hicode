@@ -11,10 +11,11 @@ const { spawn } = require("node:child_process");
 
 const { executeJob, executeTwoTurnJob, evaluateTier1, treeHashes } = require("../../scripts/astra-behavior-eval.js");
 const { getHostAdapter } = require("../../scripts/behavior-adapters.js");
-const { getDeepSeekConfig, loadLocalEnv } = require("../../scripts/env-loader.js");
+const { getDeepSeekConfig } = require("../../scripts/env-loader.js");
+const { guardWorkspace } = require("../../scripts/skill-guard.js");
+const { validateAblationArm } = require("../../scripts/ablation-builder.js");
 const { analyzeTrace } = require("../../scripts/trace-analyzer.js");
 
-loadLocalEnv();
 const { extractJsonObject } = require("../../scripts/judge-runner.js");
 const { sha } = require("../../scripts/eval-judge.js");
 
@@ -160,6 +161,12 @@ class HicodeHarnessProvider {
       candidateDir: REPO_ROOT,
       ...(options.config || {}),
     };
+    this.ablationDir = options.config?.ablationDir || process.env.HICODE_ABLATION_DIR;
+    if (this.config.variant === "ablation" && options.config?.candidateDir) {
+      this.ablationDir = path.resolve(REPO_ROOT, options.config.candidateDir);
+    }
+    if (this.config.ablationSuite || this.config.variant === "ablation") validateAblationArm(this.ablationDir);
+    if (this.config.variant === "candidate") this.resolveSkillsRoot();
     this.invoke = options.invoke || null;
     this.routerTransport = options.routerTransport || null;
   }
@@ -169,9 +176,12 @@ class HicodeHarnessProvider {
   }
 
   resolveSkillsRoot() {
-    const base = path.isAbsolute(this.config.candidateDir)
-      ? this.config.candidateDir
+    const base = this.config.variant === "ablation"
+      ? validateAblationArm(this.ablationDir)
       : path.resolve(REPO_ROOT, this.config.candidateDir);
+    if (this.config.variant === "candidate" && !guardWorkspace({ candidateRoot: base }).passed) {
+      throw new Error(`Candidate Gate 0 failed: ${base}`);
+    }
     return path.join(base, "skills");
   }
 
@@ -275,24 +285,33 @@ class HicodeHarnessProvider {
       ...(this.invoke ? { invoke: this.invoke } : {}),
     };
     const res = job.turns ? executeTwoTurnJob(job, execOpts) : executeJob(job, execOpts);
-    const responseFile = job.turns
-      ? (fs.existsSync(path.join(tmpRoot, "turn2/response.md")) ? path.join(tmpRoot, "turn2/response.md") : path.join(tmpRoot, "turn1/response.md"))
-      : path.join(tmpRoot, "response.md");
-    const output = fs.existsSync(responseFile) ? fs.readFileSync(responseFile, "utf8") : "";
-    const traceFiles = job.turns
-      ? [path.join(tmpRoot, "turn1/trace.jsonl"), path.join(tmpRoot, "turn2/trace.jsonl")].filter((p) => fs.existsSync(p))
-      : [path.join(tmpRoot, "trace.jsonl")].filter((p) => fs.existsSync(p));
-    const traceText = traceFiles.map((p) => fs.readFileSync(p, "utf8")).join("\n");
-    const telemetry = analyzeTrace({ traceText, host: this.config.host, expectedShards: job.expected_shards });
+    const completedTurns = job.turns
+      ? [res.turn1, res.turn2].filter(Boolean)
+      : [res];
+    const traceTexts = [];
+    const turns = completedTurns.map((turn, index) => {
+      const dir = job.turns ? path.join(tmpRoot, `turn${index + 1}`) : tmpRoot;
+      const trace = path.join(dir, "trace.jsonl");
+      const response = path.join(dir, "response.md");
+      traceTexts.push(fs.existsSync(trace) ? fs.readFileSync(trace, "utf8") : "");
+      return {
+        request: job.turns ? job.turns[index].prompt : body,
+        response: fs.existsSync(response) ? fs.readFileSync(response, "utf8") : "",
+        response_sha256: turn.response_sha256,
+      };
+    });
+    const output = turns.at(-1)?.response || "";
+    const telemetry = analyzeTrace({ traceTexts, host: this.config.host, expectedShards: job.expected_shards });
+    const completed = res.execution_status === "COMPLETED";
 
     return {
       output,
-      error: res.execution_status === "FAILED" ? (res.error || `Host ${this.config.host} exited ${res.exit_code}`) : undefined,
-      tokenUsage: {
+      error: completed ? undefined : (res.error || res.execution_status),
+      tokenUsage: telemetry.usage_complete ? {
         prompt: telemetry.token_breakdown.input_tokens,
         completion: telemetry.token_breakdown.output_tokens,
         total: telemetry.token_breakdown.total_tokens,
-      },
+      } : undefined,
       metadata: {
         host: this.config.host,
         model: res.model,
@@ -300,10 +319,15 @@ class HicodeHarnessProvider {
         skill,
         case_id: job.case_id,
         execution_status: res.execution_status,
+        evaluation_policy_sha256: res.evaluation_policy_sha256,
         elapsed_ms: res.elapsed_ms,
         tier1: res.tier1,
         turn1: res.turn1 || null,
         turn2: res.turn2 || null,
+        dialogue: {
+          turns,
+          stop_reason: !completed ? "EXECUTION_STOP" : (turns.length < (job.turns?.length || 1) ? "NEXT_REQUEST_WITHHELD" : "END_OF_CASE"),
+        },
         confirmation_compliant: Boolean(res.turn1 ? res.turn1.tier1?.passed : res.tier1?.passed),
         telemetry,
         workdir: tmpRoot,

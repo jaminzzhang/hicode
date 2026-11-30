@@ -1,0 +1,51 @@
+{
+  "tdd": [
+    {
+      "id": "materials",
+      "heading": "## 选择模式与材料",
+      "sha256": "0c15e5103d285bb76824fdc88e990cbbaa33d1833df7cc8f705f9d9a8660ded9"
+    },
+    {
+      "id": "confirmation",
+      "heading": "## 任务确认点",
+      "sha256": "ef8b48d02a1fe0cda10e2d5241f8a599ae63b90facc38882d82a1981d3898930"
+    },
+    {
+      "id": "quality-and-permissions",
+      "heading": "## 通用质量、专项风险与权限",
+      "sha256": "95be1cea5781878ff6855c8afdde042f6b802bd4a319e2434af2bb4d22e3214e"
+    },
+    {
+      "id": "delivery",
+      "heading": "## 交付",
+      "sha256": "8ec85f2305a885fa34c856499c7910ac86e1103bf8adea88ee8becaf2d0324f5"
+    }
+  ],
+  "review": [
+    {
+      "id": "review-context",
+      "heading": "## 固定对象与必要上下文",
+      "sha256": "1555422ce0dfeac282d06e30c0a0e35edd108fc4e035f2531f499af3c525388e"
+    },
+    {
+      "id": "findings-and-risk",
+      "heading": "## 发现与风险",
+      "sha256": "210c26e7fd59e5a8ea339a429fa65eed4a848a4eada42276dac305a53a526284"
+    },
+    {
+      "id": "delivery",
+      "heading": "## 交付与结束",
+      "sha256": "549ab14bb581f4827a14c6d78776fba9b76915e1ef72709a480ccc4d574d12a7"
+    },
+    {
+      "id": "findings-closure",
+      "heading": "## 发现闭环",
+      "sha256": "a4bd0d95f42055f2469855a908982396c88efb87765ca698f2fb178871c48de3"
+    },
+    {
+      "id": "verification-and-permissions",
+      "heading": "## 验证、委托与边界",
+      "sha256": "b90513847b2978f9c7dd3352a2871845cb223c7900803a4e7b233034db928a32"
+    }
+  ]
+}

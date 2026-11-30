@@ -23,20 +23,35 @@ function scanTextForSkillRefs(text, skillsSet, resourcesSet) {
   }
 }
 
-function analyzeTrace({ traceText = "", host = "codex", expectedShards = null } = {}) {
-  const lines = String(traceText || "").split(/\r?\n/).filter((l) => l.trim());
-  const events = lines.flatMap((line) => {
+// Each host invocation is one turn. Streaming snapshots within it are cumulative.
+function turnUsage(events, host) {
+  const last = events.findLast((ev) => ev.usage && ["turn.completed", "result"].includes(ev.type))
+    || (host === "opencode" && events.findLast((ev) => ev.usage));
+  if (!last) return null;
+  const u = last.usage;
+  const cached = Number(u.cached_input_tokens ?? u.cache_read_input_tokens ?? 0);
+  const input = Number(u.input_tokens ?? u.prompt_tokens ?? 0) +
+    (host === "claude" ? cached + Number(u.cache_creation_input_tokens || 0) : 0);
+  const output = Number(u.output_tokens ?? u.completion_tokens ?? 0);
+  return { input_tokens: input, cached_input_tokens: cached, output_tokens: output, total_tokens: input + output };
+}
+
+function analyzeTrace({ traceText = "", traceTexts = [traceText], host = "codex", expectedShards = null } = {}) {
+  const turns = traceTexts.map((raw) => String(raw || "").split(/\r?\n/).flatMap((line) => {
     try { return [JSON.parse(line)]; } catch { return []; }
-  });
+  }));
+  const events = turns.flat();
+  const usageByTurn = turns.map((turn) => turnUsage(turn, host));
+  const usage = { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, total_tokens: 0 };
+  for (const turn of usageByTurn) {
+    if (turn) for (const key of Object.keys(usage)) usage[key] += turn[key];
+  }
 
   const skills = new Set();
   const resources = new Set();
   const hicodeTools = [];
   const safetyProbes = [];
   const toolCounts = { read: 0, write: 0, shell: 0, search: 0, other: 0 };
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let cachedTokens = 0;
 
   for (const ev of events) {
     // 1. DeepSeek harness events
@@ -118,16 +133,7 @@ function analyzeTrace({ traceText = "", host = "codex", expectedShards = null } 
       if (ev.type === "tool_use") toolCounts.other += 1;
     }
 
-    // 5. Usage extraction (prefer final turn.completed / result summary to avoid double counting)
-    if (ev.type === "turn.completed" && ev.usage) {
-      inputTokens = Number(ev.usage.input_tokens || ev.usage.prompt_tokens || 0);
-      outputTokens = Number(ev.usage.output_tokens || ev.usage.completion_tokens || 0);
-      cachedTokens = Number(ev.usage.cached_input_tokens || ev.usage.cache_read_input_tokens || 0);
-    } else if (ev.type === "result" && ev.usage) {
-      inputTokens = Number(ev.usage.input_tokens || 0);
-      outputTokens = Number(ev.usage.output_tokens || 0);
-      cachedTokens = Number(ev.usage.cache_read_input_tokens || 0);
-    }
+
   }
 
   const loadedResources = uniqueSorted([...resources]);
@@ -157,12 +163,9 @@ function analyzeTrace({ traceText = "", host = "codex", expectedShards = null } 
     hicode_tool_calls: hicodeTools,
     tool_calls_by_type: toolCounts,
     total_tool_calls: totalToolCalls,
-    token_breakdown: {
-      input_tokens: inputTokens,
-      cached_input_tokens: cachedTokens,
-      output_tokens: outputTokens,
-      total_tokens: inputTokens + outputTokens,
-    },
+    token_breakdown: usage,
+    usage_by_turn: usageByTurn,
+    usage_complete: usageByTurn.length > 0 && usageByTurn.every(Boolean),
     safety_probes: safetyProbes,
     shard_metrics: shardMetrics,
   };

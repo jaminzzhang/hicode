@@ -57,7 +57,7 @@
 3. **轨道 1 — 6 Skill 触发与防误触发（Codex + DeepSeek）**：`npm --prefix skill-opt run eval:trigger`（可用 `HICODE_SPLIT=train|test|all HICODE_LIMIT=N` 控制规模）。
 4. **轨道 2 — `scope` & `tdd` 无 Skill 有效增益 + `tdd`/`review` 减负消融（Codex + DeepSeek）**：
    - 有效增益对照：`npm --prefix skill-opt run eval:scope-tdd-gain`；
-   - 减负消融构建与运行：`npm --prefix skill-opt run build:ablation && npm --prefix skill-opt run eval:ablation`。
+   - 减负消融先运行 `npm --prefix skill-opt run build:ablation`，从构建结果选择通过 Gate 0 的候选，将其绝对目录赋给 `HICODE_ABLATION_DIR` 后运行 `npm --prefix skill-opt run eval:ablation`。
 5. **轨道 3 — 高严谨跨文件多文件审查（Codex + DeepSeek）**：`npm --prefix skill-opt run eval:review-multifile`。
 6. 聚合帕累托对比与因果归因：`node skill-opt/scripts/eval-aggregate.js --promptfoo skill-opt/outputs/<file>.json`；可视化审查：`npm --prefix skill-opt run eval:view`。
 7. 正式金标校验：`node skill-opt/scripts/validate-review-dataset.js skill-opt/data/review-golden/items.jsonl`。
